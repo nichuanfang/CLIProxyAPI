@@ -41,6 +41,20 @@ const oauthCallbackSuccessHTML = `<html><head><meta charset="utf-8"><title>Authe
 
 const codexAlphaSearchSourceFormat = "codex-alpha-search"
 
+// apiHelloHandler answers the reachability probe Claude Code sends to
+// <base URL>/api/hello before its first upstream call. The probe uses HEAD and
+// carries no credentials, so the route is registered outside the authenticated
+// /v1 group. Answering 200 lets the preconnect succeed instead of logging a 404
+// on every client start.
+func apiHelloHandler(c *gin.Context) {
+	if c.Request.Method == http.MethodHead {
+		c.Status(http.StatusOK)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"status": "ok"})
+}
+
 // setupRoutes configures the API routes for the server.
 // It defines the endpoints and associates them with their respective handlers.
 func (s *Server) setupRoutes() {
@@ -54,6 +68,13 @@ func (s *Server) setupRoutes() {
 	}
 	s.engine.GET("/healthz", healthzHandler)
 	s.engine.HEAD("/healthz", healthzHandler)
+
+	// Claude Code probes <base URL>/api/hello with a HEAD request before its
+	// first upstream call, both to warm the connection and to check reachability
+	// (see the preconnect path in the Claude Code client). Serve it unauthenticated
+	// so the probe succeeds instead of logging a 404 on every client start.
+	s.engine.GET("/api/hello", apiHelloHandler)
+	s.engine.HEAD("/api/hello", apiHelloHandler)
 
 	s.engine.GET("/management.html", s.serveManagementControlPanel)
 	openaiHandlers := openai.NewOpenAIAPIHandler(s.handlers)
