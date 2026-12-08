@@ -139,6 +139,25 @@ func responsesWebsocketAuthSupportsIncrementalInput(auth *coreauth.Auth) bool {
 	return websocketUpstreamSupportsIncrementalInput(auth.Attributes, auth.Metadata)
 }
 
+// responsesWebsocketDefersSteering reports whether this turn is restricted to
+// sequential CodeBuddy execution, where an in-flight steer can only be applied
+// as the next turn's input.
+func responsesWebsocketDefersSteering(h *OpenAIResponsesAPIHandler, modelName string) bool {
+	if h == nil || h.AuthManager == nil {
+		return false
+	}
+	auths, _ := h.responsesWebsocketAvailableAuthsForModel(modelName)
+	if len(auths) == 0 {
+		return false
+	}
+	for _, auth := range auths {
+		if auth == nil || !strings.EqualFold(strings.TrimSpace(auth.Provider), "codebuddy") {
+			return false
+		}
+	}
+	return true
+}
+
 func (h *OpenAIResponsesAPIHandler) responsesWebsocketPinnedAuthMatchesModel(auth *coreauth.Auth, modelName string, pinnedModelKey string, homeRuntime bool) bool {
 	if auth == nil {
 		return false

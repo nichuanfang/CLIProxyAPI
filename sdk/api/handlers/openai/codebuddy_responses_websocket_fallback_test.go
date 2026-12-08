@@ -242,6 +242,101 @@ func TestResponsesWebsocketCodeBuddyFallbackContinuesSession(t *testing.T) {
 	assertCodeBuddyChatMessages(t, bodies[2], "first", "ok", "second", "ok", "third")
 }
 
+func TestResponsesWebsocketCodeBuddyDefersSteerToNextTurn(t *testing.T) {
+	ginSetTestMode()
+	var requestsMu sync.Mutex
+	var requests [][]byte
+	calls := 0
+	firstStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	upstreamServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, errRead := io.ReadAll(r.Body)
+		if errRead != nil {
+			t.Errorf("read codebuddy request: %v", errRead)
+			return
+		}
+		requestsMu.Lock()
+		call := calls
+		calls++
+		requests = append(requests, bytes.Clone(body))
+		requestsMu.Unlock()
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		switch call {
+		case 0:
+			close(firstStarted)
+			_, _ = io.WriteString(w, `data: {"id":"chatcmpl-1","object":"chat.completion.chunk","model":"`+codebuddyFallbackModel+`","choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":1,"total_tokens":3}}`+"\n\n")
+			if flusher != nil {
+				flusher.Flush()
+			}
+			<-releaseFirst
+		default:
+			_, _ = io.WriteString(w, `data: {"id":"chatcmpl-2","object":"chat.completion.chunk","model":"`+codebuddyFallbackModel+`","choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":4,"completion_tokens":1,"total_tokens":5}}`+"\n\n")
+		}
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	t.Cleanup(upstreamServer.Close)
+
+	executor := codebuddyexecutor.NewCodeBuddyExecutor(&config.Config{})
+	manager := coreauth.NewManager(nil, nil, nil)
+	manager.RegisterExecutor(executor)
+	auth := &coreauth.Auth{
+		ID:         "codebuddy-deferred-steer",
+		Provider:   executor.Identifier(),
+		Status:     coreauth.StatusActive,
+		Attributes: map[string]string{"base_url": upstreamServer.URL},
+		Metadata:   map[string]any{"access_token": "token"},
+	}
+	if _, errRegister := manager.Register(context.Background(), auth); errRegister != nil {
+		t.Fatalf("register codebuddy auth: %v", errRegister)
+	}
+	registry.GetGlobalRegistry().RegisterClient(auth.ID, auth.Provider, []*registry.ModelInfo{{ID: codebuddyFallbackModel}})
+	t.Cleanup(func() { registry.GetGlobalRegistry().UnregisterClient(auth.ID) })
+
+	base := handlers.NewBaseAPIHandlers(&sdkconfig.SDKConfig{}, manager)
+	router := gin.New()
+	router.GET("/v1/responses/ws", NewOpenAIResponsesAPIHandler(base).ResponsesWebsocket)
+	downstreamServer := httptest.NewServer(router)
+	t.Cleanup(downstreamServer.Close)
+	conn, _, errDial := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(downstreamServer.URL, "http")+"/v1/responses/ws", nil)
+	if errDial != nil {
+		t.Fatalf("dial codebuddy websocket: %v", errDial)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+
+	writeCodeBuddyWebsocket(t, conn, `{"type":"response.create","model":"`+codebuddyFallbackModel+`","input":[{"type":"message","id":"msg-a","role":"user","content":[{"type":"input_text","text":"A"}]}]}`)
+	select {
+	case <-firstStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for first CodeBuddy request")
+	}
+	steer := `{"type":"response.steer","input":[{"type":"message","id":"msg-b","role":"user","content":[{"type":"input_text","text":"B"}]}]}`
+	writeCodeBuddyWebsocket(t, conn, steer)
+	close(releaseFirst)
+	firstCompleted := readCodeBuddyWebsocketEvent(t, conn, wsEventTypeCompleted)
+	if got := ojson.GetBytes(firstCompleted, "response.id").String(); got == "" {
+		t.Fatalf("first completed response has no id: %s", firstCompleted)
+	}
+	readCodeBuddyWebsocketEvent(t, conn, wsRequestTypeSteerAccepted)
+	secondCompleted := readCodeBuddyWebsocketEvent(t, conn, wsEventTypeCompleted)
+	if got := ojson.GetBytes(secondCompleted, "response.id").String(); got == "" {
+		t.Fatalf("successor completed response has no id: %s", secondCompleted)
+	}
+
+	requestsMu.Lock()
+	gotRequests := make([][]byte, len(requests))
+	for i := range requests {
+		gotRequests[i] = bytes.Clone(requests[i])
+	}
+	requestsMu.Unlock()
+	if len(gotRequests) != 2 {
+		t.Fatalf("codebuddy request count = %d, want 2", len(gotRequests))
+	}
+	assertCodeBuddyChatMessages(t, gotRequests[0], "A")
+	assertCodeBuddyChatMessages(t, gotRequests[1], "A", "ok", "B")
+}
+
 func TestResponsesWebsocketCodeBuddyFallbackToolCallContinuation(t *testing.T) {
 	ginSetTestMode()
 	upstream, conn := newCodeBuddyFallbackWebsocket(t, "tool", "success")

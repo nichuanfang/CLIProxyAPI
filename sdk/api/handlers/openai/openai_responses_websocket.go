@@ -33,6 +33,8 @@ import (
 const (
 	wsRequestTypeCreate                   = "response.create"
 	wsRequestTypeAppend                   = "response.append"
+	wsRequestTypeSteer                    = "response.steer"
+	wsRequestTypeSteerAccepted            = "response.steer.accepted"
 	wsEventTypeError                      = "error"
 	wsEventTypeCompleted                  = "response.completed"
 	wsEventTypeDone                       = "response.done"
@@ -666,6 +668,13 @@ func (h *OpenAIResponsesAPIHandler) ResponsesWebsocket(c *gin.Context) {
 
 	var lastRequest []byte
 	lastResponseOutput := []byte("[]")
+	// Steering is real-time only on a duplex upstream websocket. HTTP fallback
+	// providers such as CodeBuddy cannot interrupt the active SSE turn, so a
+	// steer received during that turn is deferred and runs as its successor.
+	var deferredSteerInput []byte
+	var deferredSteerModel string
+	var deferredSteerParent string
+	var deferredSteerEventID string
 	var observedCompaction responsesWebsocketObservedCompactionState
 	lastResponseID := ""
 	localCompactionBoundary := false
@@ -783,6 +792,83 @@ func (h *OpenAIResponsesAPIHandler) ResponsesWebsocket(c *gin.Context) {
 		}
 		if requestModelName == "" {
 			requestModelName = strings.Clone(strings.TrimSpace(ojson.GetBytesNoCopy(lastRequest, "model").String()))
+		}
+		if strings.TrimSpace(ojson.GetBytesNoCopy(payload, "type").String()) == wsRequestTypeSteer && responsesWebsocketDefersSteering(h, requestModelName) {
+			if len(deferredSteerInput) > 0 {
+				errMsg := &interfaces.ErrorMessage{
+					StatusCode: http.StatusConflict,
+					Error:      fmt.Errorf("websocket steering already pending"),
+				}
+				if _, errWrite := writeResponsesWebsocketError(writer, wsTimelineLog, errMsg); errWrite != nil {
+					wsTerminateErr = errWrite
+					return
+				}
+				continue
+			}
+			input := ojson.GetBytesNoCopy(payload, "input")
+			emptyString := input.Type == ojson.String && strings.TrimSpace(input.String()) == ""
+			emptyArray := input.IsArray() && len(input.Array()) == 0
+			if !input.Exists() || (!input.IsArray() && input.Type != ojson.String) || emptyString || emptyArray {
+				errMsg := &interfaces.ErrorMessage{
+					StatusCode: http.StatusBadRequest,
+					Error:      fmt.Errorf("websocket steering requires non-empty input"),
+				}
+				if _, errWrite := writeResponsesWebsocketError(writer, wsTimelineLog, errMsg); errWrite != nil {
+					wsTerminateErr = errWrite
+					return
+				}
+				continue
+			}
+			parentID := strings.TrimSpace(ojson.GetBytesNoCopy(payload, "previous_response_id").String())
+			if parentID != "" && parentID != strings.TrimSpace(lastResponseID) {
+				errMsg := responsesWebsocketPreviousResponseNotFoundError()
+				errorPayload, errBuild := buildResponsesWebsocketErrorPayload(errMsg)
+				if errBuild != nil {
+					wsTerminateErr = errBuild
+					return
+				}
+				if eventID := strings.TrimSpace(ojson.GetBytesNoCopy(payload, "event_id").String()); eventID != "" {
+					errorPayload, errBuild = ojson.SetBytes(errorPayload, "error.event_id", eventID)
+					if errBuild != nil {
+						wsTerminateErr = errBuild
+						return
+					}
+				}
+				if errWrite := writeResponsesWebsocketPayload(writer, wsTimelineLog, errorPayload, time.Now()); errWrite != nil {
+					wsTerminateErr = errWrite
+					return
+				}
+				continue
+			}
+			deferredSteerInput = []byte(input.Raw)
+			deferredSteerModel = requestModelName
+			deferredSteerParent = parentID
+			deferredSteerEventID = strings.TrimSpace(ojson.GetBytesNoCopy(payload, "event_id").String())
+			accepted := ojson.NewDoc([]byte(`{}`))
+			_ = accepted.Set("type", wsRequestTypeSteerAccepted)
+			_ = accepted.Set("steer.id", "steer_deferred")
+			_ = accepted.Set("steer.previous_response_id", deferredSteerParent)
+			if deferredSteerEventID != "" {
+				_ = accepted.Set("event_id", deferredSteerEventID)
+			}
+			if errWrite := writeResponsesWebsocketPayload(writer, wsTimelineLog, accepted.Bytes(), time.Now()); errWrite != nil {
+				wsTerminateErr = errWrite
+				return
+			}
+			// The HTTP fallback cannot interrupt the active SSE request. Once the
+			// current response has completed, immediately run the deferred steer as
+			// the successor turn instead of waiting for another client create.
+			createDoc := ojson.NewDoc([]byte(`{}`))
+			_ = createDoc.Set("type", wsRequestTypeCreate)
+			if requestModelName != "" {
+				_ = createDoc.Set("model", requestModelName)
+			}
+			_ = createDoc.SetRawBytes("input", []byte(`[]`))
+			if deferredSteerEventID != "" {
+				_ = createDoc.Set("event_id", deferredSteerEventID)
+			}
+			payload = createDoc.Bytes()
+			explicitRequestModelName = requestModelName
 		}
 		// Home may have written the last dispatch's usage identity into userApiKey.
 		c.Set(handlers.WebsocketCallerScopeKey, upgradeScope)
@@ -944,7 +1030,14 @@ func (h *OpenAIResponsesAPIHandler) ResponsesWebsocket(c *gin.Context) {
 		var errMsg *interfaces.ErrorMessage
 		previousResponseID := strings.TrimSpace(ojson.GetBytesNoCopy(payload, "previous_response_id").String())
 		isPrewarm := !useUpstreamWebsocketPassthrough && shouldHandleResponsesWebsocketPrewarmLocally(payload, false)
-		if pendingPrewarmID != "" && previousResponseID != "" {
+		deferredSteerForTurn := ojson.GetBytesNoCopy(payload, "type").String() == wsRequestTypeCreate && len(deferredSteerInput) > 0
+		if deferredSteerForTurn && deferredSteerModel != "" && requestModelName != deferredSteerModel {
+			deferredSteerInput = nil
+			deferredSteerModel = ""
+			deferredSteerParent = ""
+			deferredSteerEventID = ""
+			errMsg = responsesWebsocketPreviousResponseNotFoundError()
+		} else if pendingPrewarmID != "" && previousResponseID != "" {
 			if previousResponseID != pendingPrewarmID {
 				errMsg = responsesWebsocketPreviousResponseNotFoundError()
 			} else {
@@ -988,6 +1081,28 @@ func (h *OpenAIResponsesAPIHandler) ResponsesWebsocket(c *gin.Context) {
 				false,
 				allowCompactionReplayBypass,
 			)
+		}
+		if errMsg == nil && deferredSteerForTurn {
+			// CodeBuddy's HTTP fallback cannot interrupt the active SSE response.
+			// Apply the deferred steer to this synthetic or client-supplied create.
+			steerDoc := ojson.NewDoc(payload)
+			_ = steerDoc.Delete("previous_response_id")
+			_ = steerDoc.SetRawBytes("input", deferredSteerInput)
+			requestJSON, updatedLastRequest, errMsg = normalizeResponsesWebsocketRequestWithIncrementalState(
+				steerDoc.Bytes(),
+				lastRequest,
+				lastResponseOutput,
+				lastResponseID,
+				lastResponsePendingToolCallIDs,
+				false,
+				allowCompactionReplayBypass,
+			)
+			if errMsg == nil {
+				deferredSteerInput = nil
+				deferredSteerModel = ""
+				deferredSteerParent = ""
+				deferredSteerEventID = ""
+			}
 		}
 		if errMsg != nil {
 			h.LoggingAPIResponseError(context.WithValue(context.Background(), "gin", c), errMsg)
