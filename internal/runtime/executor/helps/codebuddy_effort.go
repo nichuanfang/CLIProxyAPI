@@ -31,15 +31,20 @@ func EnsureCodeBuddyReasoningEffort(payload []byte, model string) []byte {
 	if len(payload) == 0 || !ojson.ValidBytes(payload) {
 		return payload
 	}
-	if !codeBuddyRequiredEffortModel(strings.TrimSpace(model)) {
+	doc := ojson.NewDoc(payload)
+	if !EnsureCodeBuddyReasoningEffortDoc(doc, model) {
 		return payload
 	}
-	if effort := ojson.GetBytes(payload, "reasoning_effort"); effort.Exists() && effort.String() != "" && effort.String() != "none" {
-		return payload
+	return doc.Bytes()
+}
+
+// EnsureCodeBuddyReasoningEffortDoc fills the required default in place.
+func EnsureCodeBuddyReasoningEffortDoc(doc *ojson.Doc, model string) bool {
+	if doc == nil || doc.Len() == 0 || !codeBuddyRequiredEffortModel(strings.TrimSpace(model)) {
+		return false
 	}
-	updated, errSet := ojson.SetBytes(payload, "reasoning_effort", codeBuddyDefaultReasoningEffort)
-	if errSet != nil {
-		return payload
+	if effort := doc.Get("reasoning_effort"); effort.Exists() && effort.String() != "" && effort.String() != "none" {
+		return false
 	}
-	return updated
+	return doc.Set("reasoning_effort", codeBuddyDefaultReasoningEffort) == nil
 }

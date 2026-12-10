@@ -30,15 +30,14 @@ func codeBuddyCompactionSummaryFromContext(ctx context.Context) bool {
 	return ok && flag
 }
 
-// finalizeCodeBuddyCompactionSummaryBody stops the summary turn from calling
-// tools: tool_choice none keeps structured tool history valid upstream.
-func finalizeCodeBuddyCompactionSummaryBody(body []byte) []byte {
-	tools := ojson.GetBytes(body, "tools")
+// finalizeCodeBuddyCompactionSummaryBodyDoc disables tools for the summary turn.
+// Subsequent tool-choice normalization removes definitions but retains history.
+func finalizeCodeBuddyCompactionSummaryBodyDoc(doc *ojson.Doc) bool {
+	tools := doc.Get("tools")
 	if tools.IsArray() && len(tools.Array()) > 0 {
-		out, _ := ojson.SetBytes(body, "tool_choice", "none")
-		return out
+		return doc.Set("tool_choice", "none") == nil
 	}
-	return body
+	return false
 }
 
 // codeBuddyCompactionRequested reports whether the request is a Codex
@@ -68,7 +67,9 @@ func codeBuddyCompactionSourcePayload(req cliproxyexecutor.Request, opts cliprox
 func (e *CodeBuddyExecutor) executeCodeBuddyCompaction(ctx context.Context, auth *cliproxyauth.Auth, req cliproxyexecutor.Request, opts cliproxyexecutor.Options) (resp cliproxyexecutor.Response, err error) {
 	baseModel := thinking.ParseSuffix(req.Model).ModelName
 	summaryPayload := prepareClaudeCompactionSummaryPayload(codeBuddyCompactionSourcePayload(req, opts), baseModel)
-	summaryPayload, _ = ojson.DeleteBytes(summaryPayload, "stream")
+	summaryDoc := ojson.NewDoc(summaryPayload)
+	_ = summaryDoc.Delete("stream")
+	summaryPayload = summaryDoc.Bytes()
 	// The Responses->Chat translator treats the original request as authoritative
 	// for update-intent normalization; both payload and original must carry the
 	// summary request or the raw compaction payload is forwarded verbatim.

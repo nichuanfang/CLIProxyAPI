@@ -95,7 +95,7 @@ func TestCodeBuddyPayloadRulesAreFinal(t *testing.T) {
 	cfg := &config.Config{Payload: config.PayloadConfig{
 		Override: []config.PayloadRule{
 			{Models: []config.PayloadModelRule{{Name: "*", Exist: []string{"barrier_once"}}}, Params: map[string]any{"applied_twice": true}},
-			{Models: models, Params: map[string]any{"barrier_once": true, "stream": false, "tool_choice": "required"}},
+			{Models: models, Params: map[string]any{"barrier_once": true, "stream": false, "tool_choice": "auto"}},
 		},
 		Filter: []config.PayloadFilterRule{{Models: models, Params: []string{"stream_options", "reasoning_effort", "prompt_cache_key"}}},
 	}}
@@ -130,7 +130,7 @@ func TestCodeBuddyPayloadRulesAreFinal(t *testing.T) {
 				} else if _, errExecute := executor.Execute(context.Background(), auth, req, opts); errExecute != nil {
 					t.Fatal(errExecute)
 				}
-				if !ojson.GetBytes(upstreamBody, "barrier_once").Bool() || ojson.GetBytes(upstreamBody, "applied_twice").Exists() || ojson.GetBytes(upstreamBody, "stream").Bool() || ojson.GetBytes(upstreamBody, "tool_choice").String() != "required" {
+				if !ojson.GetBytes(upstreamBody, "barrier_once").Bool() || ojson.GetBytes(upstreamBody, "applied_twice").Exists() || ojson.GetBytes(upstreamBody, "stream").Bool() || ojson.GetBytes(upstreamBody, "tool_choice").String() != "auto" {
 					t.Errorf("payload rules overwritten or evaluated twice: %s", upstreamBody)
 				}
 				for _, path := range []string{"stream_options", "reasoning_effort", "prompt_cache_key"} {

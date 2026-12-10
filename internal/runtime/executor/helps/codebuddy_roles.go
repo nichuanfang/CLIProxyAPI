@@ -15,23 +15,31 @@ import (
 // the other keeps the instruction semantics intact.
 // Call this before applying user payload rules so explicit overrides remain final.
 func NormalizeCodeBuddyDeveloperRole(payload []byte) []byte {
-	messages := ojson.GetBytes(payload, "messages")
-	if !messages.IsArray() {
+	doc := ojson.NewDoc(payload)
+	if !NormalizeCodeBuddyDeveloperRoleDoc(doc) {
 		return payload
 	}
-	doc := ojson.NewDoc(payload)
+	return doc.Bytes()
+}
+
+// NormalizeCodeBuddyDeveloperRoleDoc normalizes instruction roles in place.
+func NormalizeCodeBuddyDeveloperRoleDoc(doc *ojson.Doc) bool {
+	if doc == nil {
+		return false
+	}
+	messages := doc.Get("messages")
+	if !messages.IsArray() {
+		return false
+	}
 	changed := false
 	for i, message := range messages.Array() {
 		if message.Get("role").String() != "developer" {
 			continue
 		}
 		if errSet := doc.Set("messages."+strconv.Itoa(i)+".role", "system"); errSet != nil {
-			return payload
+			return changed
 		}
 		changed = true
 	}
-	if !changed {
-		return payload
-	}
-	return doc.Bytes()
+	return changed
 }

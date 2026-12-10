@@ -3,7 +3,6 @@ package executor
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MoeForge/moego/json"
 	"github.com/MoeForge/moego/ojson"
 	"github.com/google/uuid"
 	codebuddyauth "github.com/router-for-me/CLIProxyAPI/v8/internal/auth/codebuddy"
@@ -129,27 +129,14 @@ func (e *CodeBuddyExecutor) Execute(ctx context.Context, auth *cliproxyauth.Auth
 	if err != nil {
 		return resp, err
 	}
-	translated, err = helps.ApplyRequestThinking(translated, req, opts, from.String(), to.String(), e.Identifier(), updatesChanged)
-	if err != nil {
+	doc := ojson.NewDoc(translated)
+	if err = helps.ApplyRequestThinkingDoc(doc, req, opts, from.String(), to.String(), e.Identifier(), updatesChanged); err != nil {
 		return resp, err
 	}
-	requestedModel := helps.PayloadRequestedModel(opts, req.Model)
-	requestPath := helps.PayloadRequestPath(opts)
-	translated = helps.SanitizeCodeBuddyClaudeCodePayload(translated)
-	translated = helps.NormalizeCodeBuddyDeveloperRole(translated)
-	translated = helps.NormalizeCodeBuddyToolResults(translated, baseModel)
-	translated = helps.NormalizeOpenAIMaxTokens(translated, false)
-	translated, err = e.applyPromptCacheKey(ctx, from, baseModel, req, opts, translated)
-	if err != nil {
+	if err = e.prepareChatPayloadDoc(ctx, doc, originalTranslated, baseModel, from, req, opts); err != nil {
 		return resp, err
 	}
-	translated = helps.SetBoolIfDifferent(translated, "stream", true)
-	translated = helps.SetBoolIfDifferent(translated, "stream_options.include_usage", true)
-	if codeBuddyCompactionSummaryFromContext(ctx) {
-		translated = finalizeCodeBuddyCompactionSummaryBody(translated)
-	}
-	translated = helps.EnsureCodeBuddyReasoningEffort(translated, baseModel)
-	translated = helps.ApplyPayloadConfigWithRequest(e.cfg, baseModel, to.String(), from.String(), "", translated, originalTranslated, requestedModel, requestPath, opts.Headers)
+	translated = doc.Bytes()
 	reporter.SetTranslatedReasoningEffort(translated, to.String())
 
 	httpReq, errNew := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+codebuddyauth.ChatPath, bytes.NewReader(translated))
@@ -405,16 +392,16 @@ func aggregateCodeBuddyStream(r io.Reader) ([]byte, usage.Detail, bool, error) {
 	}
 	if usageRaw != nil {
 		usageNode := ojson.GetBytes(usageRaw, "usage")
-		usageJSON := []byte(usageNode.Raw)
+		usageDoc := ojson.NewDocString(usageNode.Raw)
 		// Mirror Responses-style aliases so downstream consumers (compaction,
 		// usage accounting) can read either OpenAI Chat or Responses field names.
 		if pt := usageNode.Get("prompt_tokens"); pt.Exists() {
-			usageJSON, _ = ojson.SetBytes(usageJSON, "input_tokens", pt.Int())
+			_ = usageDoc.Set("input_tokens", pt.Int())
 		}
 		if ct := usageNode.Get("completion_tokens"); ct.Exists() {
-			usageJSON, _ = ojson.SetBytes(usageJSON, "output_tokens", ct.Int())
+			_ = usageDoc.Set("output_tokens", ct.Int())
 		}
-		result["usage"] = json.RawMessage(usageJSON)
+		result["usage"] = json.RawMessage(usageDoc.Bytes())
 	}
 
 	out, errMarshal := json.Marshal(result)
@@ -457,23 +444,14 @@ func (e *CodeBuddyExecutor) ExecuteStream(ctx context.Context, auth *cliproxyaut
 	if err != nil {
 		return nil, err
 	}
-	translated, err = helps.ApplyRequestThinking(translated, req, opts, from.String(), to.String(), e.Identifier(), updatesChanged)
-	if err != nil {
+	doc := ojson.NewDoc(translated)
+	if err = helps.ApplyRequestThinkingDoc(doc, req, opts, from.String(), to.String(), e.Identifier(), updatesChanged); err != nil {
 		return nil, err
 	}
-	requestedModel := helps.PayloadRequestedModel(opts, req.Model)
-	requestPath := helps.PayloadRequestPath(opts)
-	translated = helps.SanitizeCodeBuddyClaudeCodePayload(translated)
-	translated = helps.NormalizeCodeBuddyDeveloperRole(translated)
-	translated = helps.NormalizeCodeBuddyToolResults(translated, baseModel)
-	translated = helps.NormalizeOpenAIMaxTokens(translated, false)
-	translated, err = e.applyPromptCacheKey(ctx, from, baseModel, req, opts, translated)
-	if err != nil {
+	if err = e.prepareChatPayloadDoc(ctx, doc, originalTranslated, baseModel, from, req, opts); err != nil {
 		return nil, err
 	}
-	translated = helps.SetBoolIfDifferent(translated, "stream_options.include_usage", true)
-	translated = helps.EnsureCodeBuddyReasoningEffort(translated, baseModel)
-	translated = helps.ApplyPayloadConfigWithRequest(e.cfg, baseModel, to.String(), from.String(), "", translated, originalTranslated, requestedModel, requestPath, opts.Headers)
+	translated = doc.Bytes()
 	reporter.SetTranslatedReasoningEffort(translated, to.String())
 
 	httpReq, errNew := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+codebuddyauth.ChatPath, bytes.NewReader(translated))
@@ -710,15 +688,19 @@ func (e *CodeBuddyExecutor) CountTokens(ctx context.Context, auth *cliproxyauth.
 		}
 	}
 
-	translated, err = helps.ApplyRequestThinking(translated, req, opts, from.String(), to.String(), e.Identifier(), updatesChanged)
-	if err != nil {
+	doc := ojson.NewDoc(translated)
+	if err = helps.ApplyRequestThinkingDoc(doc, req, opts, from.String(), to.String(), e.Identifier(), updatesChanged); err != nil {
 		return cliproxyexecutor.Response{}, err
 	}
-
-	translated = helps.SanitizeCodeBuddyClaudeCodePayload(translated)
-	translated = helps.NormalizeCodeBuddyDeveloperRole(translated)
-	translated = helps.EnsureCodeBuddyReasoningEffort(translated, baseModel)
-	translated = helps.NewPayloadFinalizer(e.cfg, e.Identifier(), baseModel, to.String(), "", originalTranslated, req, opts)(translated)
+	helps.NormalizeCodeBuddyDeveloperRoleDoc(doc)
+	helps.SanitizeCodeBuddyClaudeCodePayloadDoc(doc)
+	helps.NormalizeCodeBuddyToolChoiceDoc(doc)
+	helps.EnsureCodeBuddyReasoningEffortDoc(doc, baseModel)
+	helps.ApplyPayloadConfigWithRequestDoc(e.cfg, baseModel, to.String(), from.String(), "", doc, originalTranslated, helps.PayloadRequestedModel(opts, req.Model), helps.PayloadRequestPath(opts), opts.Headers)
+	if errChoice := helps.ValidateCodeBuddyToolChoiceDoc(doc); errChoice != nil {
+		return cliproxyexecutor.Response{}, cliproxyauth.NewRequestScopedError(errChoice.Error(), http.StatusBadRequest)
+	}
+	translated = doc.Bytes()
 	enc, err := helps.TokenizerForModel(baseModel)
 	if err != nil {
 		return cliproxyexecutor.Response{}, fmt.Errorf("codebuddy executor: tokenizer init failed: %w", err)
@@ -734,36 +716,66 @@ func (e *CodeBuddyExecutor) CountTokens(ctx context.Context, auth *cliproxyauth.
 	return cliproxyexecutor.Response{Payload: translatedUsage}, nil
 }
 
+// prepareChatPayloadDoc completes built-in normalization before user payload rules.
+// Both execution modes use the same stream-only upstream contract.
+func (e *CodeBuddyExecutor) prepareChatPayloadDoc(ctx context.Context, doc *ojson.Doc, originalTranslated []byte, baseModel string, from sdktranslator.Format, req cliproxyexecutor.Request, opts cliproxyexecutor.Options) error {
+	helps.NormalizeCodeBuddyDeveloperRoleDoc(doc)
+	helps.SanitizeCodeBuddyClaudeCodePayloadDoc(doc)
+	helps.NormalizeCodeBuddyToolResultsDoc(doc, baseModel)
+	helps.NormalizeOpenAIMaxTokensDoc(doc, false)
+	if errCache := e.applyPromptCacheKeyDoc(ctx, from, baseModel, req, opts, doc); errCache != nil {
+		return errCache
+	}
+	helps.SetBoolIfDifferentDoc(doc, "stream", true)
+	helps.SetBoolIfDifferentDoc(doc, "stream_options.include_usage", true)
+	if codeBuddyCompactionSummaryFromContext(ctx) {
+		finalizeCodeBuddyCompactionSummaryBodyDoc(doc)
+	}
+	helps.NormalizeCodeBuddyToolChoiceDoc(doc)
+	helps.EnsureCodeBuddyReasoningEffortDoc(doc, baseModel)
+	helps.ApplyPayloadConfigWithRequestDoc(e.cfg, baseModel, sdktranslator.FormatOpenAI.String(), from.String(), "", doc, originalTranslated, helps.PayloadRequestedModel(opts, req.Model), helps.PayloadRequestPath(opts), opts.Headers)
+	if errChoice := helps.ValidateCodeBuddyToolChoiceDoc(doc); errChoice != nil {
+		return cliproxyauth.NewRequestScopedError(errChoice.Error(), http.StatusBadRequest)
+	}
+	return nil
+}
+
 // SupportsApplyPatch reports the actual executor contract, independent of its provider name.
 func (e *CodeBuddyExecutor) SupportsApplyPatch() bool { return e != nil }
 
-// applyPromptCacheKey injects a prompt_cache_key for CodeBuddy upstream caching.
+// applyPromptCacheKeyDoc injects a prompt_cache_key for CodeBuddy upstream caching.
 // CodeBuddy natively supports prompt cache statistics in usage, so caching is
 // always enabled without an OpenAICompatibility gate.
-func (e *CodeBuddyExecutor) applyPromptCacheKey(ctx context.Context, from sdktranslator.Format, baseModel string, req cliproxyexecutor.Request, opts cliproxyexecutor.Options, translated []byte) ([]byte, error) {
-	for _, payload := range [][]byte{req.Payload, opts.OriginalRequest, translated} {
+func (e *CodeBuddyExecutor) applyPromptCacheKeyDoc(ctx context.Context, from sdktranslator.Format, baseModel string, req cliproxyexecutor.Request, opts cliproxyexecutor.Options, doc *ojson.Doc) error {
+	for _, payload := range [][]byte{req.Payload, opts.OriginalRequest} {
 		if promptCacheKey := strings.TrimSpace(ojson.GetBytes(payload, "prompt_cache_key").String()); promptCacheKey != "" {
-			return helps.SetStringIfDifferent(translated, "prompt_cache_key", promptCacheKey), nil
+			helps.SetStringIfDifferentDoc(doc, "prompt_cache_key", promptCacheKey)
+			return nil
 		}
 	}
 
-	modelName := strings.TrimSpace(ojson.GetBytes(translated, "model").String())
+	if strings.TrimSpace(doc.Get("prompt_cache_key").String()) != "" {
+		return nil
+	}
+
+	modelName := strings.TrimSpace(doc.Get("model").String())
 	if modelName == "" {
 		modelName = baseModel
 	}
 	if sourceFormatEqual(from, sdktranslator.FormatClaude) {
 		cached, ok, errCache := helps.ClaudeCodePromptCache(ctx, modelName, req.Payload, opts.Headers)
 		if errCache != nil {
-			return translated, errCache
+			return errCache
 		}
 		if ok {
-			return helps.SetStringIfDifferent(translated, "prompt_cache_key", cached.ID), nil
+			helps.SetStringIfDifferentDoc(doc, "prompt_cache_key", cached.ID)
+			return nil
 		}
 	}
 
 	sessionID := helps.ProviderSessionUUID(e.Identifier(), opts.Metadata, req.Metadata)
 	if sessionID == "" {
-		return translated, nil
+		return nil
 	}
 	identity := strings.Join([]string{
 		"cli-proxy-api:codebuddy:prompt-cache",
@@ -772,7 +784,8 @@ func (e *CodeBuddyExecutor) applyPromptCacheKey(ctx context.Context, from sdktra
 		sessionID,
 	}, "\x00")
 	promptCacheKey := uuid.NewSHA1(uuid.NameSpaceOID, []byte(identity)).String()
-	return helps.SetStringIfDifferent(translated, "prompt_cache_key", promptCacheKey), nil
+	helps.SetStringIfDifferentDoc(doc, "prompt_cache_key", promptCacheKey)
+	return nil
 }
 
 // Refresh rotates CodeBuddy access credentials and updates the runtime auth metadata.

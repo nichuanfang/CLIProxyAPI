@@ -17,6 +17,7 @@ import (
 
 func TestCodeBuddyExecutorClaudeCodeIdentity(t *testing.T) {
 	const identity = "You are Claude Code, Anthropic's official CLI for Claude."
+	const codexIdentity = "You are a coding agent running in the Codex CLI, a terminal-based coding assistant. Codex CLI is an open source project led by OpenAI. You are expected to be precise, safe, and helpful."
 	const userText = "Explain Claude Code without changing this request."
 	tests := []struct {
 		name       string
@@ -25,6 +26,18 @@ func TestCodeBuddyExecutorClaudeCodeIdentity(t *testing.T) {
 		override   bool
 		wantSystem string
 	}{
+		{
+			name:       "codex fallback instructions preserve the rest of the prompt",
+			format:     sdktranslator.FormatOpenAIResponse,
+			payload:    `{"model":"deepseek-v4.1-flash","instructions":"` + codexIdentity + `\n\nKeep approvals and project rules.","input":[{"role":"user","content":[{"type":"input_text","text":"` + userText + `"}]}],"tools":[{"type":"function","name":"Read","description":"` + identity + `","parameters":{"type":"object"}}]}`,
+			wantSystem: "You are a coding agent. You are expected to be precise, safe, and helpful.\n\nKeep approvals and project rules.",
+		},
+		{
+			name:       "codex developer content blocks use the same identity guard",
+			format:     sdktranslator.FormatOpenAIResponse,
+			payload:    `{"model":"deepseek-v4.1-flash","input":[{"role":"developer","content":[{"type":"input_text","text":"` + codexIdentity + `\n\nKeep approvals and project rules."}]},{"role":"user","content":[{"type":"input_text","text":"` + userText + `"}]}],"tools":[{"type":"function","name":"Read","description":"` + identity + `","parameters":{"type":"object"}}]}`,
+			wantSystem: "You are a coding agent. You are expected to be precise, safe, and helpful.\n\nKeep approvals and project rules.",
+		},
 		{
 			name:       "claude blocks preserve project instructions",
 			format:     sdktranslator.FormatClaude,
@@ -46,6 +59,18 @@ func TestCodeBuddyExecutorClaudeCodeIdentity(t *testing.T) {
 			name:       "claude git main branch fingerprint is rewritten",
 			format:     sdktranslator.FormatClaude,
 			payload:    `{"model":"deepseek-v4.1-flash","max_tokens":32,"system":[{"type":"text","text":"` + identity + `"},{"type":"text","text":"Main branch (you will usually use this for PRs): master\n\nFollow project rules."}],"messages":[{"role":"user","content":"` + userText + `"}],"tools":[{"name":"Read","description":"` + identity + `","input_schema":{"type":"object"}}]}`,
+			wantSystem: "Main branch: master\n\nFollow project rules.",
+		},
+		{
+			name:       "developer identity is sanitized after role normalization",
+			format:     sdktranslator.FormatOpenAI,
+			payload:    `{"model":"deepseek-v4.1-flash","messages":[{"role":"developer","content":"` + identity + `"},{"role":"developer","content":"Follow project rules."},{"role":"user","content":"` + userText + `"}],"tools":[{"type":"function","function":{"name":"Read","description":"` + identity + `","parameters":{"type":"object"}}}]}`,
+			wantSystem: "Follow project rules.",
+		},
+		{
+			name:       "developer blocks preserve project instructions",
+			format:     sdktranslator.FormatOpenAI,
+			payload:    `{"model":"deepseek-v4.1-flash","messages":[{"role":"developer","content":[{"type":"text","text":"x-anthropic-billing-header: cc_version=2.1.296;"},{"type":"text","text":"` + identity + `"},{"type":"text","text":"Main branch (you will usually use this for PRs): master\n\nFollow project rules."}]},{"role":"user","content":"` + userText + `"}],"tools":[{"type":"function","function":{"name":"Read","description":"` + identity + `","parameters":{"type":"object"}}}]}`,
 			wantSystem: "Main branch: master\n\nFollow project rules.",
 		},
 		{

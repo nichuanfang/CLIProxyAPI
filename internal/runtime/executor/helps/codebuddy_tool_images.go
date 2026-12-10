@@ -3,6 +3,7 @@ package helps
 import (
 	"strings"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
 )
 
@@ -36,4 +37,12 @@ func NormalizeCodeBuddyToolResults(payload []byte, model string) []byte {
 		return payload
 	}
 	return NormalizeOpenAIToolResultsTextOnly(payload)
+}
+
+// NormalizeCodeBuddyToolResultsDoc normalizes text-only model tool results in place.
+func NormalizeCodeBuddyToolResultsDoc(doc *ojson.Doc, model string) bool {
+	if doc == nil || !CodeBuddyModelExcludesImages(model) {
+		return false
+	}
+	return NormalizeOpenAIToolResultsTextOnlyDoc(doc)
 }

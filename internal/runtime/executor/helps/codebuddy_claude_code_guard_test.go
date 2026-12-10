@@ -9,12 +9,29 @@ import (
 
 func TestCodeBuddyClaudeCodeGuardRules(t *testing.T) {
 	const identity = "You are Claude Code, Anthropic's official CLI for Claude."
+	const codexIdentity = "You are a coding agent running in the Codex CLI, a terminal-based coding assistant. Codex CLI is an open source project led by OpenAI. You are expected to be precise, safe, and helpful."
 	tests := []struct {
 		name        string
 		payload     string
 		wantSystem  string
 		wantChanged bool
 	}{
+		{
+			name:        "codex fallback identity preserves following instructions",
+			payload:     `{"messages":[{"role":"system","content":"` + codexIdentity + `\n\nKeep approval and project instructions."},{"role":"user","content":"hi"}]}`,
+			wantSystem:  "You are a coding agent. You are expected to be precise, safe, and helpful.\n\nKeep approval and project instructions.",
+			wantChanged: true,
+		},
+		{
+			name:       "quoted codex identity is preserved",
+			payload:    `{"messages":[{"role":"system","content":"Example: ` + codexIdentity + `"},{"role":"user","content":"hi"}]}`,
+			wantSystem: "Example: " + codexIdentity,
+		},
+		{
+			name:       "codex identity in user content is preserved",
+			payload:    `{"messages":[{"role":"system","content":"Follow project rules."},{"role":"user","content":"` + codexIdentity + `"}]}`,
+			wantSystem: "Follow project rules.",
+		},
 		{
 			name:        "claude code identity block is dropped",
 			payload:     `{"messages":[{"role":"system","content":[{"type":"text","text":"` + identity + `"},{"type":"text","text":"Follow project rules."}]},{"role":"user","content":"hi"}]}`,

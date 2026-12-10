@@ -194,7 +194,7 @@ func TestCodeBuddyExecutorCompactionToolChoiceNone(t *testing.T) {
 	if got := ojson.GetBytes(gotBody, "tool_choice").String(); got != "none" {
 		t.Fatalf("tool_choice = %q, body=%s", got, string(gotBody))
 	}
-	if !ojson.GetBytes(gotBody, "tools").Exists() {
-		t.Fatalf("tools must be preserved for structured history: %s", string(gotBody))
+	if ojson.GetBytes(gotBody, "tools").Exists() {
+		t.Fatalf("tool definitions must be removed because upstream ignores none: %s", string(gotBody))
 	}
 }
