@@ -95,7 +95,7 @@ func (e *CodeBuddyExecutor) HttpRequest(ctx context.Context, auth *cliproxyauth.
 // CodeBuddy upstream rejects non-stream requests, so the executor always
 // requests a stream upstream and aggregates SSE frames into a single response.
 func (e *CodeBuddyExecutor) Execute(ctx context.Context, auth *cliproxyauth.Auth, req cliproxyexecutor.Request, opts cliproxyexecutor.Options) (resp cliproxyexecutor.Response, err error) {
-	if errExpand := expandClaudeResponsesCompaction(&req, &opts); errExpand != nil {
+	if errExpand := expandClaudeResponsesCompaction(ctx, &req, &opts); errExpand != nil {
 		return resp, errExpand
 	}
 	if codeBuddyCompactionRequested(req, opts) {
@@ -413,7 +413,7 @@ func aggregateCodeBuddyStream(r io.Reader) ([]byte, usage.Detail, bool, error) {
 
 // ExecuteStream performs a streaming chat completion and translates OpenAI SSE chunks.
 func (e *CodeBuddyExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.Auth, req cliproxyexecutor.Request, opts cliproxyexecutor.Options) (_ *cliproxyexecutor.StreamResult, err error) {
-	if errExpand := expandClaudeResponsesCompaction(&req, &opts); errExpand != nil {
+	if errExpand := expandClaudeResponsesCompaction(ctx, &req, &opts); errExpand != nil {
 		return nil, errExpand
 	}
 	if codeBuddyCompactionRequested(req, opts) {
