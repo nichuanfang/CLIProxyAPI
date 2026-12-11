@@ -85,7 +85,10 @@ func (h *OpenAIResponsesAPIHandler) newCodexToolCompatibility(c *gin.Context) *c
 
 func newCodexToolCompatibility(shell string, deduplicate bool) *codexToolCompatibility {
 	shell = strings.ToLower(strings.TrimSpace(shell))
-	if shell != "powershell" && shell != "pwsh" {
+	if shell == "pwsh" {
+		shell = "powershell"
+	}
+	if shell != "powershell" {
 		shell = ""
 	}
 	if shell == "" && !deduplicate {
@@ -224,14 +227,17 @@ func hasPowerShellCommand(command string) bool {
 		return false
 	}
 	quote := byte(0)
+	quotedExpression := false
 	start, found := true, false
 	for i := 0; i < len(command); {
 		ch := command[i]
 		if quote != 0 {
 			if ch == quote {
 				quote = 0
-			} else if ch == '\\' && quote != '\'' && i+1 < len(command) {
+			} else if (ch == '\\' && quote != '\'' || ch == '`' && quote == '"') && i+1 < len(command) {
 				i++
+			} else if quote == '"' && quotedExpression && isPowerShellLastExitCode(command[i:]) {
+				found = true
 			}
 			i++
 			continue
@@ -248,8 +254,11 @@ func hasPowerShellCommand(command string) bool {
 				if next >= 0 {
 					lineEnd = end + next
 				}
-				if strings.TrimSpace(command[end:lineEnd]) == closing {
-					i, found, start, closed = lineEnd, true, false, true
+				line := strings.TrimLeft(command[end:lineEnd], " \t")
+				if strings.HasPrefix(line, closing) && (len(line) == len(closing) || strings.ContainsRune(" \t\r|;),}", rune(line[len(closing)]))) {
+					// Resume after the marker so a trailing pipe or statement is scanned.
+					i = end + len(command[end:lineEnd]) - len(line) + len(closing)
+					found, start, closed = true, false, true
 					break
 				}
 				end = lineEnd + 1
@@ -260,6 +269,7 @@ func hasPowerShellCommand(command string) bool {
 			continue
 		}
 		if ch == '\'' || ch == '"' || ch == '`' {
+			quotedExpression = start
 			quote, start = ch, false
 			i++
 			continue
@@ -273,6 +283,18 @@ func hasPowerShellCommand(command string) bool {
 		if ch == '<' && i+1 < len(command) && command[i+1] == '<' {
 			return false
 		}
+		if ch == '&' {
+			if i+1 < len(command) && command[i+1] == '&' {
+				start = true
+				i += 2
+				continue
+			}
+			// A call operator starts a command; Bash's background operator ends one.
+			operand := strings.TrimLeft(command[i+1:], " \t")
+			if start && len(operand) > 0 && (operand[0] == '\'' || operand[0] == '"' || operand[0] == '$') {
+				found = true
+			}
+		}
 		if strings.ContainsRune("|;\n&", rune(ch)) {
 			start = true
 			i++
@@ -282,7 +304,7 @@ func hasPowerShellCommand(command string) bool {
 			i++
 			continue
 		}
-		if start && isPowerShellAssignment(command[i:]) {
+		if start && (isPowerShellAssignment(command[i:]) || isPowerShellLastExitCode(command[i:]) || isPowerShellStaticCall(command[i:])) {
 			found = true
 		}
 		end := i
@@ -295,10 +317,15 @@ func hasPowerShellCommand(command string) bool {
 		}
 		if start {
 			switch token {
-			case "get-content", "get-childitem", "get-command", "get-item", "get-location", "get-process",
+			case "if", "elseif":
+				if strings.HasPrefix(strings.TrimLeft(command[end:], " \t"), "(") {
+					start, i = true, end
+					continue
+				}
+			case "get-content", "get-childitem", "get-command", "get-item", "get-location", "get-process", "get-filehash",
 				"start-process", "stop-process", "wait-process",
 				"select-object", "select-string", "sort-object", "where-object", "foreach-object",
-				"format-list", "format-table", "test-path", "join-path", "split-path", "resolve-path",
+				"format-list", "format-table", "test-path", "test-netconnection", "join-path", "split-path", "resolve-path",
 				"set-content", "add-content", "out-file", "out-null", "write-output", "write-host",
 				"new-item", "copy-item", "move-item", "remove-item", "set-location",
 				"convertfrom-json", "convertto-json", "measure-object":
@@ -309,6 +336,42 @@ func hasPowerShellCommand(command string) bool {
 		i = end
 	}
 	return found
+}
+
+func isPowerShellLastExitCode(command string) bool {
+	const name = "$LASTEXITCODE"
+	const braced = "${LASTEXITCODE}"
+	if len(command) >= len(braced) && strings.EqualFold(command[:len(braced)], braced) {
+		return true
+	}
+	if len(command) < len(name) || !strings.EqualFold(command[:len(name)], name) {
+		return false
+	}
+	return len(command) == len(name) || !isPowerShellNameByte(command[len(name)])
+}
+
+func isPowerShellNameByte(ch byte) bool {
+	return ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch == '_'
+}
+
+// Require a static method call, rather than a Bash glob such as [abc]::filename.
+func isPowerShellStaticCall(command string) bool {
+	if !strings.HasPrefix(command, "[") {
+		return false
+	}
+	end := 1
+	for end < len(command) && (isPowerShellNameByte(command[end]) || command[end] == '.' || command[end] == '+') {
+		end++
+	}
+	if end == 1 || !strings.HasPrefix(command[end:], "]::") {
+		return false
+	}
+	member := end + 3
+	end = member
+	for end < len(command) && isPowerShellNameByte(command[end]) {
+		end++
+	}
+	return end > member && strings.HasPrefix(strings.TrimLeft(command[end:], " \t"), "(")
 }
 
 func isPowerShellAssignment(command string) bool {

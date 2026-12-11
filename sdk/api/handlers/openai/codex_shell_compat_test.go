@@ -46,6 +46,22 @@ func TestCodexShellCompatibilityArguments(t *testing.T) {
 		{`$script:count = 1`, "bash", true},
 		{"$body = @'\nToday's report includes << and # text\n'@\npython report.py", "bash", true},
 		{"@\"\nGet-Content is quoted data\n\"@", "bash", true},
+		{"@'\nToday's report includes << and # text\n'@ | Write-Output", "bash", true},
+		{"@\"\r\nreport\r\n\"@; Write-Output done", "bash", true},
+		{"$body = @'\nreport\n'@; $body | python report.py", "bash", true},
+		{`& 'C:\Windows\System32\cmd.exe' /d /c echo OK`, "bash", true},
+		{`& "D:\Program Files\tool.exe" --version`, "bash", true},
+		{`& $tool --version`, "bash", true},
+		{`git status --short; & 'D:\tools\tool.exe' inspect`, "bash", true},
+		{`if (Test-Path -LiteralPath '.') { 'exists' } else { 'missing' }`, "bash", true},
+		{`if ($LASTEXITCODE -eq 0) { 'OK' }`, "bash", true},
+		{`git status; if($lastexitcode -ne 0){exit $LASTEXITCODE}`, "bash", true},
+		{`git status; "exit=$LASTEXITCODE"`, "bash", true},
+		{`git status; "exit=${LASTEXITCODE}"`, "bash", true},
+		{`(Get-FileHash deploy\release.sh -Algorithm SHA256).Hash.ToLower()`, "bash", true},
+		{`Test-NetConnection -ComputerName 127.0.0.1 -Port 8080`, "bash", true},
+		{`[DateTimeOffset]::FromUnixTimeSeconds(1796894032).ToString()`, "bash", true},
+		{`[System.DateTime]::IsLeapYear (2024)`, "bash", true},
 		{`Get-Content file.cs`, "powershell", false},
 		{`Get-Content file.cs`, "pwsh", false},
 		{`rg --files | head -5`, "bash", false},
@@ -62,6 +78,23 @@ func TestCodexShellCompatibilityArguments(t *testing.T) {
 		{`\$x = 1`, "bash", false},
 		{"cat <<'EOF'\n$x = 1\nEOF", "bash", false},
 		{"$body = @'\nincomplete", "bash", false},
+		{"@'\nreport\n'@not_a_closing_marker", "bash", false},
+		{`echo OK && 'printf' '%s' done`, "bash", false},
+		{`sleep 1 & 'printf' '%s' done`, "bash", false},
+		{`sleep 1 & $tool --version`, "bash", false},
+		{`printf '%s' "& 'tool.exe'"`, "bash", false},
+		{`printf '%s' 'if (Test-Path .) { 1 }'`, "bash", false},
+		{`echo "$LASTEXITCODE"`, "bash", false},
+		{`echo $LASTEXITCODE`, "bash", false},
+		{`"exit=$LASTEXITCODE_EXTRA"`, "bash", false},
+		{`"exit=\$LASTEXITCODE"`, "bash", false},
+		{`"exit=` + "`" + `$LASTEXITCODE"`, "bash", false},
+		{`echo '[DateTime]::IsLeapYear(2024)'`, "bash", false},
+		{`[abc]::filename`, "bash", false},
+		{"# & 'tool.exe'; [DateTime]::IsLeapYear(2024)\necho OK", "bash", false},
+		{"cat <<'EOF'\n@'\n'@ | Write-Output\n& 'tool.exe'\n[DateTime]::IsLeapYear(2024)\nEOF", "bash", false},
+		{`bash -c "& 'tool.exe'"`, "bash", false},
+		{`pwsh -Command '[DateTime]::IsLeapYear(2024)'`, "bash", false},
 	} {
 		t.Run(tc.command+"/"+tc.shell, func(t *testing.T) {
 			before := shellTestArgs(tc.command, tc.shell)
@@ -87,9 +120,12 @@ func TestCodexShellCompatibilityArguments(t *testing.T) {
 			t.Fatalf("modified invalid arguments %q", before)
 		}
 	}
-	for _, before := range []string{`{"cmd":"Get-Content file"}`, `{"cmd":"Get-Content file","shell":null}`} {
-		if got := newCodexToolCompatibility("pwsh", false).arguments(before); ojson.Get(got, "shell").String() != "pwsh" {
-			t.Fatalf("did not supply missing shell: %s", got)
+	for _, shell := range []string{"powershell", "pwsh", " PWSH "} {
+		for _, before := range []string{`{"cmd":"Get-Content file"}`, `{"cmd":"Get-Content file","shell":null}`, `{"cmd":"Get-Content file","shell":"bash"}`} {
+			got := newCodexToolCompatibility(shell, false).arguments(before)
+			if ojson.Get(got, "shell").String() != "powershell" || ojson.Get(got, "cmd").String() != "Get-Content file" {
+				t.Fatalf("shell=%q: did not emit canonical shell or changed command: %s", shell, got)
+			}
 		}
 	}
 }
@@ -97,7 +133,7 @@ func TestCodexShellCompatibilityArguments(t *testing.T) {
 // Use split JSON argument tokens and an interleaved unrelated tool. Clients must
 // reconstruct exactly the same arguments from deltas, done, and terminal output.
 func shellTestEvents() [][]byte {
-	args := shellTestArgs(`Get-Content -LiteralPath '中文.cs' | Select-Object -First 2`, "bash")
+	args := shellTestArgs("@'\n中文 report\n'@ | Write-Output", "bash")
 	item := ojson.NewDocString(`{"id":"fc_shell","type":"function_call","name":"exec_command","call_id":"call_shell","arguments":""}`)
 	_ = item.Set("arguments", args)
 	full := item.String()
@@ -113,13 +149,14 @@ func shellTestEvents() [][]byte {
 		{"response.completed", `"response":{"id":"resp_shell","status":"completed","output":[` + full + `,{"id":"fc_other","type":"function_call","name":"other","arguments":"{}"}]}`},
 	}
 	var events [][]byte
+	split := strings.Index(args, `\n`) + 1
 	for i, part := range parts {
 		doc := ojson.NewDocString(fmt.Sprintf(`{"type":%q,"sequence_number":%d,%s}`, part.kind, i, part.raw))
 		switch i {
 		case 2:
-			_ = doc.Set("delta", args[:17])
+			_ = doc.Set("delta", args[:split])
 		case 4:
-			_ = doc.Set("delta", args[17:])
+			_ = doc.Set("delta", args[split:])
 		case 5:
 			_ = doc.Set("arguments", args)
 		}
@@ -240,8 +277,8 @@ func TestCodexShellCompatibilityHTTP(t *testing.T) {
 		req.Header.Set("User-Agent", "codex_cli_rs/0.177.0")
 		recorder := httptest.NewRecorder()
 		router.ServeHTTP(recorder, req)
-		want := shell
-		if want == "" {
+		want := "powershell"
+		if shell == "" {
 			want = "bash"
 		}
 		args := ojson.GetBytes(recorder.Body.Bytes(), "output.0.arguments").String()

@@ -149,7 +149,8 @@ type CodexClientConfig struct {
 	EnableApplyPatch bool `yaml:"enable-apply-patch" json:"enable-apply-patch"`
 
 	// ShellCompatibility repairs obvious PowerShell commands sent to Bash by Codex.
-	// Empty disables repair; supported target shells are powershell and pwsh.
+	// Empty disables repair; powershell enables it without selecting a PowerShell version.
+	// The legacy pwsh alias is accepted and emits the same powershell tool argument.
 	ShellCompatibility string `yaml:"shell-compatibility" json:"shell-compatibility"`
 
 	// DeduplicateToolArguments removes identical duplicate top-level JSON members.
@@ -166,7 +167,7 @@ func (c CodexClientConfig) validateShellCompatibility() error {
 	case "", "powershell", "pwsh":
 		return nil
 	default:
-		return fmt.Errorf("client.codex.shell-compatibility must be empty, powershell, or pwsh")
+		return fmt.Errorf("client.codex.shell-compatibility must be empty or powershell (pwsh is a legacy alias)")
 	}
 }
 
