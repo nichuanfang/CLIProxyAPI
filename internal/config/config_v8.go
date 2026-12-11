@@ -1280,5 +1280,5 @@ func ValidateV8Config(data []byte) error {
 	if errKVStore := cfg.KVStore.Validate(); errKVStore != nil {
 		return errKVStore
 	}
-	return nil
+	return cfg.Client.Codex.validateShellCompatibility()
 }

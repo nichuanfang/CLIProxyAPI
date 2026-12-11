@@ -148,9 +148,26 @@ type CodexClientConfig struct {
 	// Default false clears the capability regardless of template metadata.
 	EnableApplyPatch bool `yaml:"enable-apply-patch" json:"enable-apply-patch"`
 
+	// ShellCompatibility repairs obvious PowerShell commands sent to Bash by Codex.
+	// Empty disables repair; supported target shells are powershell and pwsh.
+	ShellCompatibility string `yaml:"shell-compatibility" json:"shell-compatibility"`
+
+	// DeduplicateToolArguments removes identical duplicate top-level JSON members.
+	// Conflicting members leave the entire argument object unchanged. Default false.
+	DeduplicateToolArguments bool `yaml:"deduplicate-tool-arguments" json:"deduplicate-tool-arguments"`
+
 	// WebSearchResultCache configures caching of upstream web search results for
 	// Codex Responses clients that drop search results from replayed history.
 	WebSearchResultCache CodexWebSearchResultCacheConfig `yaml:"web-search-result-cache" json:"web-search-result-cache"`
+}
+
+func (c CodexClientConfig) validateShellCompatibility() error {
+	switch strings.ToLower(strings.TrimSpace(c.ShellCompatibility)) {
+	case "", "powershell", "pwsh":
+		return nil
+	default:
+		return fmt.Errorf("client.codex.shell-compatibility must be empty, powershell, or pwsh")
+	}
 }
 
 const (

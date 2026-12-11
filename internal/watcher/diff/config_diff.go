@@ -19,6 +19,12 @@ func BuildConfigChangeDetails(oldCfg, newCfg *config.Config) []string {
 	}
 
 	// Simple scalars
+	if oldCfg.Client.Codex.ShellCompatibility != newCfg.Client.Codex.ShellCompatibility {
+		changes = append(changes, fmt.Sprintf("client.codex.shell-compatibility: %q -> %q", oldCfg.Client.Codex.ShellCompatibility, newCfg.Client.Codex.ShellCompatibility))
+	}
+	if oldCfg.Client.Codex.DeduplicateToolArguments != newCfg.Client.Codex.DeduplicateToolArguments {
+		changes = append(changes, fmt.Sprintf("client.codex.deduplicate-tool-arguments: %t -> %t", oldCfg.Client.Codex.DeduplicateToolArguments, newCfg.Client.Codex.DeduplicateToolArguments))
+	}
 	if oldCfg.Client.Codex.EnableApplyPatch != newCfg.Client.Codex.EnableApplyPatch {
 		changes = append(changes, fmt.Sprintf("client.codex.enable-apply-patch: %t -> %t", oldCfg.Client.Codex.EnableApplyPatch, newCfg.Client.Codex.EnableApplyPatch))
 	}

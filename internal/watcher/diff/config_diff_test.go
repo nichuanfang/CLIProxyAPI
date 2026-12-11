@@ -28,6 +28,21 @@ func TestBuildConfigChangeDetailsClientCodexEnableApplyPatch(t *testing.T) {
 	}
 }
 
+func TestBuildConfigChangeDetailsClientCodexToolCompatibility(t *testing.T) {
+	oldCfg, newCfg := &config.Config{}, &config.Config{}
+	newCfg.Client.Codex.ShellCompatibility = "powershell"
+	newCfg.Client.Codex.DeduplicateToolArguments = true
+	changes := strings.Join(BuildConfigChangeDetails(oldCfg, newCfg), "\n")
+	for _, want := range []string{`client.codex.shell-compatibility: "" -> "powershell"`, "client.codex.deduplicate-tool-arguments: false -> true"} {
+		if !strings.Contains(changes, want) {
+			t.Fatalf("missing change %q in %q", want, changes)
+		}
+	}
+	if changes := BuildConfigChangeDetails(newCfg, newCfg); len(changes) != 0 {
+		t.Fatalf("unchanged compatibility settings produced changes: %v", changes)
+	}
+}
+
 func TestBuildConfigChangeDetailsClientCodexOptimizeMultiAgentV2(t *testing.T) {
 	oldCfg, newCfg := &config.Config{}, &config.Config{}
 	newCfg.Client.Codex.OptimizeMultiAgentV2 = true
