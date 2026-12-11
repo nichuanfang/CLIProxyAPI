@@ -269,6 +269,9 @@ func hasPowerShellCommand(command string) bool {
 			continue
 		}
 		if ch == '\'' || ch == '"' || ch == '`' {
+			if ch == '"' && start && hasPowerShellStringEscape(command[i+1:]) {
+				found = true
+			}
 			quotedExpression = start
 			quote, start = ch, false
 			i++
@@ -336,6 +339,26 @@ func hasPowerShellCommand(command string) bool {
 		i = end
 	}
 	return found
+}
+
+// An unmatched backtick escape in a standalone string is PowerShell syntax.
+// Paired backticks may be intentional Bash command substitution.
+func hasPowerShellStringEscape(command string) bool {
+	backticks, escapedWhitespace := 0, false
+	for i := 0; i < len(command); i++ {
+		switch command[i] {
+		case '\\':
+			i++
+		case '"':
+			return escapedWhitespace && backticks%2 != 0
+		case '`':
+			backticks++
+			if i+1 < len(command) && strings.ContainsRune("nrt", rune(command[i+1])) {
+				escapedWhitespace = true
+			}
+		}
+	}
+	return false
 }
 
 func isPowerShellLastExitCode(command string) bool {

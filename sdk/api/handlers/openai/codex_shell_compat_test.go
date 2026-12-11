@@ -58,6 +58,9 @@ func TestCodexShellCompatibilityArguments(t *testing.T) {
 		{`git status; if($lastexitcode -ne 0){exit $LASTEXITCODE}`, "bash", true},
 		{`git status; "exit=$LASTEXITCODE"`, "bash", true},
 		{`git status; "exit=${LASTEXITCODE}"`, "bash", true},
+		{"git log --all --reverse --format=\"%h %ad %an\" --date=format:\"%Y-%m-%d %H:%M\"; \"`n--- branches ---\"; git branch -a -vv", "bash", true},
+		{"\"`r--- status ---\"", "bash", true},
+		{"git status; \"column`tvalue\"", "bash", true},
 		{`(Get-FileHash deploy\release.sh -Algorithm SHA256).Hash.ToLower()`, "bash", true},
 		{`Test-NetConnection -ComputerName 127.0.0.1 -Port 8080`, "bash", true},
 		{`[DateTimeOffset]::FromUnixTimeSeconds(1796894032).ToString()`, "bash", true},
@@ -85,6 +88,17 @@ func TestCodexShellCompatibilityArguments(t *testing.T) {
 		{`printf '%s' "& 'tool.exe'"`, "bash", false},
 		{`printf '%s' 'if (Test-Path .) { 1 }'`, "bash", false},
 		{`echo "$LASTEXITCODE"`, "bash", false},
+		{"printf '%s' \"`n--- branches ---\"", "bash", false},
+		{"\"`uname`\"", "bash", false},
+		{"\"`nproc`\"", "bash", false},
+		{"\"`touch /tmp/example`\"", "bash", false},
+		{"\"\\`n literal\"", "bash", false},
+		{"\"``n literal\"", "bash", false},
+		{"'\"`n literal\"'", "bash", false},
+		{"# \"`n literal\"\necho OK", "bash", false},
+		{"cat <<'EOF'\n\"`n literal\"\nEOF", "bash", false},
+		{"bash -c '\"`n literal\"'", "bash", false},
+		{"\"`n unclosed", "bash", false},
 		{`echo $LASTEXITCODE`, "bash", false},
 		{`"exit=$LASTEXITCODE_EXTRA"`, "bash", false},
 		{`"exit=\$LASTEXITCODE"`, "bash", false},
@@ -219,6 +233,53 @@ func TestCodexShellCompatibilitySSE(t *testing.T) {
 		events = append(events, body)
 	}
 	checkShellTestEvents(t, events)
+}
+
+func TestCodexShellCompatibilityStandaloneStringTransports(t *testing.T) {
+	command := "git log --all --reverse --format=\"%h %ad %an\" --date=format:\"%Y-%m-%d %H:%M\"; \"`n--- branches ---\"; git branch -a -vv"
+	arguments := shellTestArgs(command, "bash")
+	events := shellTestEvents()
+	for i, event := range events {
+		doc := ojson.NewDoc(event)
+		switch i {
+		case 2:
+			_ = doc.Set("delta", arguments[:len(arguments)/2])
+		case 4:
+			_ = doc.Set("delta", arguments[len(arguments)/2:])
+		case 5:
+			_ = doc.Set("arguments", arguments)
+		case 6:
+			_ = doc.Set("item.arguments", arguments)
+		case 7:
+			_ = doc.Set("response.output.0.arguments", arguments)
+		}
+		events[i] = doc.Bytes()
+	}
+	for _, sse := range []bool{false, true} {
+		s := newCodexToolCompatibility("powershell", true)
+		var output [][]byte
+		for _, event := range events {
+			if !sse {
+				output = append(output, s.event(event)...)
+				continue
+			}
+			frame := append(append([]byte("data: "), event...), '\n', '\n')
+			for _, out := range s.sseFrame(frame) {
+				payload, _ := responsesSSEDataPayload(out)
+				output = append(output, payload)
+			}
+		}
+		checkShellTestEvents(t, output)
+		if got := ojson.GetBytes(output[6], "item.arguments").String(); ojson.Get(got, "cmd").String() != command {
+			t.Fatal("stream repair changed command text")
+		}
+	}
+	response := []byte(ojson.GetBytes(events[7], "response").Raw)
+	got := newCodexToolCompatibility("powershell", true).response(response)
+	args := ojson.GetBytes(got, "output.0.arguments").String()
+	if ojson.Get(args, "shell").String() != "powershell" || ojson.Get(args, "cmd").String() != command {
+		t.Fatalf("incorrect non-stream repair: %s", got)
+	}
 }
 
 func TestCodexShellCompatibilityClientScopeAndResponse(t *testing.T) {

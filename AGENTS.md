@@ -44,6 +44,9 @@ go build -o test-output ./cmd/server && rm test-output # Verify compile (REQUIRE
 ## Code Conventions
 - Keep changes small and simple (KISS)
 - Comments in English only
+- On Windows, pass file patterns to `rg` with `-g` instead of positional wildcards: `rg -n 'pattern' sdk/api/handlers/openai -g '*_test.go'`.
+- In PowerShell, collect `foreach` statement output before piping it: `$rows = foreach ($item in $items) { ... }; $rows | Sort-Object Name`. Quote comma-separated CLI values, such as `--types 'p2p,group'`.
+- Keep inline scripts short. For longer scripts, use a here-string or a script file to avoid nested quoting and unmatched braces. Check CLI flags with `--help` before using unfamiliar options.
 - If editing code that already contains non-English comments, translate them to English (don’t add new non-English comments)
 - For user-visible strings, keep the existing language used in that file/area
 - New Markdown docs should be in English unless the file is explicitly language-specific (e.g. `README_CN.md`)
