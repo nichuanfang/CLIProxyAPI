@@ -148,7 +148,7 @@ type CodexClientConfig struct {
 	// Default false clears the capability regardless of template metadata.
 	EnableApplyPatch bool `yaml:"enable-apply-patch" json:"enable-apply-patch"`
 
-	// ShellCompatibility repairs obvious PowerShell commands sent to Bash by Codex.
+	// ShellCompatibility repairs PowerShell syntax and bare Windows rg/fd paths sent to Bash by Codex.
 	// Empty disables repair; powershell enables it without selecting a PowerShell version.
 	// The legacy pwsh alias is accepted and emits the same powershell tool argument.
 	ShellCompatibility string `yaml:"shell-compatibility" json:"shell-compatibility"`

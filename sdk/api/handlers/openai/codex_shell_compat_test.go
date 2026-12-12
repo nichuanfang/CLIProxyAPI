@@ -144,6 +144,74 @@ func TestCodexShellCompatibilityArguments(t *testing.T) {
 	}
 }
 
+func TestCodexShellCompatibilityWindowsSearchPaths(t *testing.T) {
+	for _, tc := range []struct {
+		command string
+		want    bool
+	}{
+		{`rg -n -S "DataChangeRecords.Where|InsertOnSubmit\(packaging\)" PortalSHService\CreatePEBom.cs`, true},
+		{`rg -n -S "SynchronizerSaleOrder|so_somainsh" PortalSHService\NCSynchronizer.cs`, true},
+		{`rg -n "<TargetFramework|ProjectReference|OutputType" Portal.WebApi\Portal.WebApi.csproj`, true},
+		{`rg --files sdk\api\handlers\openai -g '*.go'`, true},
+		{`rg -nS needle .\sdk\api`, true},
+		{`rg -e '\w+\s+' --glob '*.go' sdk\api`, true},
+		{`rg --regexp=needle sdk\api`, true},
+		{`rg -f patterns.txt sdk\api`, true},
+		{`rg -- needle ..\sdk\api`, true},
+		{`rg.exe -n needle sdk\api`, true},
+		{`rg --files D:\workspace\CLIProxyAPI`, true},
+		{`rg --files \\server\share\src`, true},
+		{`git status --short; rg -n needle sdk\api`, true},
+		{`fd -e go handler sdk\api`, true},
+		{`fd --type f handler .\sdk\api`, true},
+		{`fd -g '*.go' sdk\api`, true},
+		{`rg -n '\w+\s+' sdk/api`, false},
+		{`rg -n src\file`, false},
+		{`rg -e src\file .`, false},
+		{`rg --regexp=src\file .`, false},
+		{`rg -g src\file needle .`, false},
+		{`rg --glob=src\file needle .`, false},
+		{`rg --replace src\file needle .`, false},
+		{`rg --ignore-file src\ignore needle .`, false},
+		{`rg --unknown src\pattern sdk\api`, false},
+		{`rg needle sdk\api --unknown`, false},
+		{`rg needle sdk\api --pre bash`, false},
+		{`rg --files sdk\api\`, true},
+		{`rg needle 'sdk\api'`, false},
+		{`rg needle "sdk\api"`, false},
+		{`rg needle 'unterminated sdk\api`, false},
+		{`rg needle sdk\\api`, false},
+		{`rg needle sdk\ api`, false},
+		{`rg needle /tmp/sdk\api`, false},
+		{`rg needle src\[abc]`, false},
+		{`rg needle src\*.go`, false},
+		{`rg needle . # sdk\api`, false},
+		{`echo rg needle sdk\api`, false},
+		{`bash -c 'rg needle sdk\api'`, false},
+		{`wsl rg needle sdk\api`, false},
+		{`git status; bash -c 'rg needle sdk\api'`, false},
+		{"rg needle sdk\\api <<'EOF'\ntext\nEOF", false},
+		{"cat <<'EOF'\nrg needle sdk\\api\nEOF", false},
+		{`fd -e src\file needle .`, false},
+		{`fd src\file .`, false},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			before := shellTestArgs(tc.command, "bash")
+			got := newCodexToolCompatibility("powershell", false).arguments(before)
+			want := before
+			if tc.want {
+				want = shellTestArgs(tc.command, "powershell")
+			}
+			if got != want {
+				t.Fatalf("got %s, want %s", got, want)
+			}
+			if disabled := newCodexToolCompatibility("", true).arguments(before); disabled != before {
+				t.Fatalf("disabled shell compatibility changed arguments: %s", disabled)
+			}
+		})
+	}
+}
+
 // Use split JSON argument tokens and an interleaved unrelated tool. Clients must
 // reconstruct exactly the same arguments from deltas, done, and terminal output.
 func shellTestEvents() [][]byte {
@@ -237,6 +305,15 @@ func TestCodexShellCompatibilitySSE(t *testing.T) {
 
 func TestCodexShellCompatibilityStandaloneStringTransports(t *testing.T) {
 	command := "git log --all --reverse --format=\"%h %ad %an\" --date=format:\"%Y-%m-%d %H:%M\"; \"`n--- branches ---\"; git branch -a -vv"
+	checkShellCompatibilityCommandTransports(t, command)
+}
+
+func TestCodexShellCompatibilityWindowsPathTransports(t *testing.T) {
+	checkShellCompatibilityCommandTransports(t, `rg -n "<TargetFramework|ProjectReference|OutputType" Portal.WebApi\Portal.WebApi.csproj`)
+}
+
+func checkShellCompatibilityCommandTransports(t *testing.T, command string) {
+	t.Helper()
 	arguments := shellTestArgs(command, "bash")
 	events := shellTestEvents()
 	for i, event := range events {

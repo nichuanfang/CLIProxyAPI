@@ -446,7 +446,7 @@ client:
     # When false (default), only models that natively declare freeform apply_patch advertise it.
     # When true, non-template and bridged models supported by every routing executor also advertise "freeform".
     enable-apply-patch: false
-    # Repair Codex exec_command calls that pair PowerShell cmdlets with Bash or omit shell.
+    # Repair Codex exec_command calls that pair PowerShell syntax or bare Windows rg/fd paths with Bash or omit shell.
     # Empty (default) disables repair. Set to "powershell" to enable PowerShell compatibility.
     # The client selects the executable/version. Legacy "pwsh" is an alias for "powershell".
     # Applies to HTTP, SSE, and WebSocket responses; preserves command text and other arguments.

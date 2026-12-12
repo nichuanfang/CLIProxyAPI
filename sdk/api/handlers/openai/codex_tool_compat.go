@@ -214,7 +214,7 @@ func codexBashShell(shell ojson.Result) bool {
 	return true
 }
 
-// Recognize cmdlets only at command positions, outside strings and comments.
+// Recognize PowerShell syntax and bare Windows search paths at command positions.
 // Bash wrappers and heredocs can intentionally contain PowerShell source text.
 func hasPowerShellCommand(command string) bool {
 	trimmed := strings.TrimLeft(command, " \t\r\n(")
@@ -320,6 +320,8 @@ func hasPowerShellCommand(command string) bool {
 		}
 		if start {
 			switch token {
+			case "rg", "rg.exe", "fd", "fd.exe":
+				found = found || hasWindowsSearchPath(command[end:], strings.TrimSuffix(token, ".exe"))
 			case "if", "elseif":
 				if strings.HasPrefix(strings.TrimLeft(command[end:], " \t"), "(") {
 					start, i = true, end
@@ -339,6 +341,111 @@ func hasPowerShellCommand(command string) bool {
 		i = end
 	}
 	return found
+}
+
+// Only positional search paths provide evidence; patterns and option values may
+// contain backslashes intentionally. Unknown options leave the command alone.
+func hasWindowsSearchPath(command, tool string) bool {
+	patternSeen, positional, found := false, false, false
+	for {
+		word, rest, bare := codexSearchArgument(command)
+		if word == "" {
+			return found
+		}
+		command = rest
+		if !positional && strings.HasPrefix(strings.TrimLeft(word, "'\""), "-") && word != "-" {
+			if !bare {
+				return false
+			}
+			option, _, attached := strings.Cut(word, "=")
+			if tool == "rg" {
+				switch option {
+				case "--files":
+					patternSeen = true
+					continue
+				case "-e", "--regexp", "-f", "--file":
+					patternSeen = true
+					if !attached {
+						_, command, _ = codexSearchArgument(command)
+					}
+					continue
+				}
+			}
+			if tool == "fd" && (option == "-g" || option == "--glob") {
+				continue
+			}
+			switch option {
+			case "--":
+				positional = true
+			case "-g", "--glob", "--iglob", "--type", "--type-not", "--ignore-file",
+				"--replace", "--encoding", "--max-depth", "--max-count", "--max-filesize",
+				"--color", "--sort", "--sortr", "--threads", "--exclude", "--extension",
+				"-e", "-E", "-t", "-T", "-r", "-A", "-B", "-C", "-m", "-j", "-d":
+				if !attached {
+					_, command, _ = codexSearchArgument(command)
+				}
+			case "--hidden", "--no-ignore", "--follow", "--fixed-strings", "--ignore-case",
+				"--case-sensitive", "--smart-case", "--line-number", "--with-filename",
+				"--files-with-matches", "--files-without-match", "--count", "--quiet",
+				"--multiline", "--text", "--absolute-path", "--full-path":
+			default:
+				flags := "nNiIvVsSwWxXoOlLqzUuFPHh0ac"
+				if tool == "fd" {
+					flags = "HILsSiql0apF"
+				}
+				if attached || strings.TrimLeft(word[1:], flags) != "" {
+					return false
+				}
+			}
+			continue
+		}
+		if !patternSeen {
+			patternSeen = true
+			continue
+		}
+		if bare && isBareWindowsSearchPath(word) {
+			found = true
+		}
+	}
+}
+
+// Retain raw words so quoted paths and escaped shell characters cannot trigger
+// repair. Stop at shell operators instead of scanning another command's data.
+func codexSearchArgument(command string) (word, rest string, bare bool) {
+	command = strings.TrimLeft(command, " \t\r")
+	quote := byte(0)
+	bare = true
+	i := 0
+	for i < len(command) {
+		ch := command[i]
+		if quote == 0 && strings.ContainsRune(" \t\r\n|;&()<>#", rune(ch)) {
+			break
+		}
+		if quote == 0 && (ch == '\'' || ch == '"' || ch == '`') {
+			quote, bare = ch, false
+		} else if ch == quote {
+			quote = 0
+		} else if ch == '\\' && quote != '\'' && i+1 < len(command) {
+			if strings.ContainsRune(" \t\r\n|;&()<>#'\"`", rune(command[i+1])) {
+				bare = false
+			}
+			i++
+		}
+		i++
+	}
+	if quote != 0 {
+		return "", "", false
+	}
+	return command[:i], command[i:], bare
+}
+
+func isBareWindowsSearchPath(word string) bool {
+	if strings.ContainsAny(word, "/$`'\"[]{}()*?+!<>=,#") {
+		return false
+	}
+	path := strings.TrimPrefix(word, `\\`)
+	separator := strings.IndexByte(path, '\\')
+	return separator > 0 && separator < len(path)-1 && !strings.Contains(path, `\\`)
 }
 
 // An unmatched backtick escape in a standalone string is PowerShell syntax.
