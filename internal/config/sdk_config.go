@@ -148,9 +148,31 @@ type CodexClientConfig struct {
 	// Default false clears the capability regardless of template metadata.
 	EnableApplyPatch bool `yaml:"enable-apply-patch" json:"enable-apply-patch"`
 
+	// CodeBuddyCodeModeModels opts selected pure CodeBuddy routes into Responses Lite Code Mode.
+	// Match public model IDs or their unprefixed IDs exactly; empty disables this override.
+	CodeBuddyCodeModeModels []string `yaml:"codebuddy-code-mode-models" json:"codebuddy-code-mode-models"`
+
+	// ShellCompatibility repairs PowerShell syntax and bare Windows rg/fd paths sent to Bash by Codex.
+	// Empty disables repair; powershell enables it without selecting a PowerShell version.
+	// The legacy pwsh alias is accepted and emits the same powershell tool argument.
+	ShellCompatibility string `yaml:"shell-compatibility" json:"shell-compatibility"`
+
+	// DeduplicateToolArguments removes identical duplicate top-level JSON members.
+	// Conflicting members leave the entire argument object unchanged. Default false.
+	DeduplicateToolArguments bool `yaml:"deduplicate-tool-arguments" json:"deduplicate-tool-arguments"`
+
 	// WebSearchResultCache configures caching of upstream web search results for
 	// Codex Responses clients that drop search results from replayed history.
 	WebSearchResultCache CodexWebSearchResultCacheConfig `yaml:"web-search-result-cache" json:"web-search-result-cache"`
+}
+
+func (c CodexClientConfig) validateShellCompatibility() error {
+	switch strings.ToLower(strings.TrimSpace(c.ShellCompatibility)) {
+	case "", "powershell", "pwsh":
+		return nil
+	default:
+		return fmt.Errorf("client.codex.shell-compatibility must be empty or powershell (pwsh is a legacy alias)")
+	}
 }
 
 const (

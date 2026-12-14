@@ -55,6 +55,7 @@ func (h *OpenAIResponsesAPIHandler) forwardResponsesWebsocket(
 		opts = options[0]
 	}
 	toolCacheTurn := opts.toolCacheTurn
+	toolCompatibility := h.newCodexToolCompatibility(c)
 	completed := false
 	// turnEnded tracks every terminal outcome (success or failure) for the
 	// local-interrupt window; completed stays success-only for stream
@@ -242,7 +243,11 @@ func (h *OpenAIResponsesAPIHandler) forwardResponsesWebsocket(
 				}
 			}
 
-			payloads := websocketJSONPayloadsFromChunk(chunk)
+			upstreamPayloads := websocketJSONPayloadsFromChunk(chunk)
+			var payloads [][]byte
+			for _, payload := range upstreamPayloads {
+				payloads = append(payloads, toolCompatibility.event(payload)...)
+			}
 			sawCompletionEvent := false
 			for i := range payloads {
 				eventType := ojson.GetBytesNoCopy(payloads[i], "type").String()

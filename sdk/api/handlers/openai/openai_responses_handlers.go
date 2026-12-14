@@ -78,6 +78,7 @@ type responsesSSEFramer struct {
 	dataFrames           int
 	writeErr             error
 	canComplete          func() bool
+	toolCompatibility    *codexToolCompatibility
 }
 
 func (f *responsesSSEFramer) WriteChunk(w io.Writer, chunk []byte) {
@@ -208,6 +209,15 @@ func (f *responsesSSEFramer) WriteChunk(w io.Writer, chunk []byte) {
 }
 
 func (f *responsesSSEFramer) Flush(w io.Writer) {
+	defer func() {
+		if f.toolCompatibility != nil {
+			for _, frame := range f.toolCompatibility.sseOutput(f.toolCompatibility.drain(false)) {
+				if f.writeErr == nil {
+					f.writeErr = writeResponsesSSEChunk(w, f.repairFrame(frame))
+				}
+			}
+		}
+	}()
 	if len(f.nextFieldSuffix) > 0 {
 		if responsesSSENeedsLineBreak(f.nextFramePrefix, f.nextFieldSuffix) {
 			f.nextFramePrefix = append(f.nextFramePrefix, '\n')
@@ -244,8 +254,10 @@ func (f *responsesSSEFramer) Flush(w io.Writer) {
 }
 
 func (f *responsesSSEFramer) writeFrame(w io.Writer, frame []byte) {
-	if f.writeErr == nil {
-		f.writeErr = writeResponsesSSEChunk(w, f.repairFrame(responsesSSERecoverJSONFrame(frame, f.syntheticBreaks)))
+	for _, repaired := range f.toolCompatibility.sseFrame(responsesSSERecoverJSONFrame(frame, f.syntheticBreaks)) {
+		if f.writeErr == nil {
+			f.writeErr = writeResponsesSSEChunk(w, f.repairFrame(repaired))
+		}
 	}
 }
 
@@ -1092,6 +1104,7 @@ func (h *OpenAIResponsesAPIHandler) handleNonStreamingResponse(c *gin.Context, r
 		return
 	}
 	handlers.WriteUpstreamHeaders(c.Writer.Header(), upstreamHeaders)
+	resp = h.newCodexToolCompatibility(c).response(resp)
 	_, _ = c.Writer.Write(resp)
 	cliCancel()
 }
@@ -1172,6 +1185,7 @@ func (h *OpenAIResponsesAPIHandler) handleStreamingResponse(c *gin.Context, rawJ
 		failureEvent = "response.failed"
 	}
 	framer := &responsesSSEFramer{failureEvent: failureEvent, isCodexClient: isCodexClient, canComplete: func() bool { return usage.StreamDeliverySupported(cliCtx) }}
+	framer.toolCompatibility = h.newCodexToolCompatibility(c)
 	var initialOutput bytes.Buffer
 
 	// Peek at the first complete SSE data frame.

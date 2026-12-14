@@ -475,6 +475,79 @@ func TestCodeBuddyExecutorResponsesFallbackToolContract(t *testing.T) {
 	}
 }
 
+func TestCodeBuddyExecutorResponsesLiteCustomExecRoundTrip(t *testing.T) {
+	var bodies [][]byte
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, bytes.Clone(body))
+		w.Header().Set("Content-Type", "text/event-stream")
+		if len(bodies) == 1 {
+			_, _ = w.Write([]byte(`data: {"id":"chatcmpl-code-mode","object":"chat.completion.chunk","model":"deepseek-v4.1-flash","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_exec","type":"function","function":{"name":"functions__exec","arguments":"{\"input\":\"text(1);\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":9,"completion_tokens":5,"total_tokens":14}}` + "\n\n"))
+		} else {
+			_, _ = w.Write([]byte(`data: {"id":"chatcmpl-code-mode-final","object":"chat.completion.chunk","model":"deepseek-v4.1-flash","choices":[{"index":0,"delta":{"role":"assistant","content":"done"},"finish_reason":"stop"}],"usage":{"prompt_tokens":11,"completion_tokens":1,"total_tokens":12}}` + "\n\n"))
+		}
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer server.Close()
+
+	executor := NewCodeBuddyExecutor(&config.Config{})
+	auth := &cliproxyauth.Auth{
+		Attributes: map[string]string{"base_url": server.URL},
+		Metadata:   map[string]any{"access_token": "token"},
+	}
+	tools := `{"type":"additional_tools","id":"tools-1","role":"developer","tools":[{"type":"namespace","name":"functions","tools":[{"type":"custom","name":"exec","description":"Run code","format":{"type":"text"}}]}]}`
+	firstPayload := []byte(`{"model":"deepseek-v4.1-flash","stream":true,"input":[` + tools + `,{"type":"message","id":"msg-1","role":"user","content":[{"type":"input_text","text":"Run text(1)."}]}]}`)
+	first, err := executor.Execute(context.Background(), auth, cliproxyexecutor.Request{
+		Model:   "deepseek-v4.1-flash",
+		Payload: firstPayload,
+	}, cliproxyexecutor.Options{SourceFormat: sdktranslator.FormatOpenAIResponse, OriginalRequest: firstPayload})
+	if err != nil {
+		t.Fatalf("first Execute() error = %v", err)
+	}
+	if got := ojson.GetBytes(bodies[0], "tools.0.function.name").String(); got != "functions__exec" {
+		t.Fatalf("upstream tool name = %q, body=%s", got, bodies[0])
+	}
+	if got := ojson.GetBytes(bodies[0], "tools.0.function.parameters.properties.input.type").String(); got != "string" {
+		t.Fatalf("upstream freeform input parameter type = %q, body=%s", got, bodies[0])
+	}
+	if got := ojson.GetBytes(first.Payload, "output.0.type").String(); got != "custom_tool_call" {
+		t.Fatalf("Responses output type = %q, payload=%s", got, first.Payload)
+	}
+	if got := ojson.GetBytes(first.Payload, "output.0.name").String(); got != "exec" {
+		t.Fatalf("Responses custom tool name = %q, payload=%s", got, first.Payload)
+	}
+	if got := ojson.GetBytes(first.Payload, "output.0.namespace").String(); got != "functions" {
+		t.Fatalf("Responses custom tool namespace = %q, payload=%s", got, first.Payload)
+	}
+	if got := ojson.GetBytes(first.Payload, "output.0.input").String(); got != "text(1);" {
+		t.Fatalf("Responses custom tool input = %q, payload=%s", got, first.Payload)
+	}
+
+	secondPayload := []byte(`{"model":"deepseek-v4.1-flash","stream":true,"input":[` + tools + `,{"type":"message","id":"msg-1","role":"user","content":[{"type":"input_text","text":"Run text(1)."}]},{"type":"custom_tool_call","id":"ctc-1","status":"completed","call_id":"call_exec","name":"exec","namespace":"functions","input":"text(1);"},{"type":"custom_tool_call_output","id":"ctco-1","call_id":"call_exec","output":[{"type":"input_text","text":"1"}]}]}`)
+	second, err := executor.Execute(context.Background(), auth, cliproxyexecutor.Request{
+		Model:   "deepseek-v4.1-flash",
+		Payload: secondPayload,
+	}, cliproxyexecutor.Options{SourceFormat: sdktranslator.FormatOpenAIResponse, OriginalRequest: secondPayload})
+	if err != nil {
+		t.Fatalf("second Execute() error = %v", err)
+	}
+	if got := ojson.GetBytes(bodies[1], `messages.#(role=="assistant").tool_calls.0.function.name`).String(); got != "functions__exec" {
+		t.Fatalf("replayed tool name = %q, body=%s", got, bodies[1])
+	}
+	if got := ojson.GetBytes(bodies[1], `messages.#(role=="assistant").tool_calls.0.function.arguments`).String(); got != `{"input":"text(1);"}` {
+		t.Fatalf("replayed tool input = %q, body=%s", got, bodies[1])
+	}
+	if got := ojson.GetBytes(bodies[1], `messages.#(role=="tool").tool_call_id`).String(); got != "call_exec" {
+		t.Fatalf("replayed output call id = %q, body=%s", got, bodies[1])
+	}
+	if got := ojson.GetBytes(bodies[1], `messages.#(role=="tool").content`).String(); got != "1" {
+		t.Fatalf("replayed tool result = %q, body=%s", got, bodies[1])
+	}
+	if got := ojson.GetBytes(second.Payload, "output.0.content.0.text").String(); got != "done" {
+		t.Fatalf("final Responses output = %q, payload=%s", got, second.Payload)
+	}
+}
+
 func TestCodeBuddyExecutorStreamExposesUpstreamStatus(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

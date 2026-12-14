@@ -1786,7 +1786,7 @@ func assertCodexNullableFieldCleared(t *testing.T, entry map[string]any, key str
 	}
 }
 
-func TestCodexClientModelsResponse_DoesNotLeakResponsesLiteOrCodeModeToNonCodexRoutes_Issue6769(t *testing.T) {
+func TestCodexClientModelsResponse_RestrictsCodeModeToSupportedRoutes_Issue6769(t *testing.T) {
 	_, revision := registry.GetCodexClientModelsSnapshot()
 	codexClientModelTemplatesMu.Lock()
 	previousLoaded := codexClientModelTemplatesLoaded
@@ -1838,19 +1838,29 @@ func TestCodexClientModelsResponse_DoesNotLeakResponsesLiteOrCodeModeToNonCodexR
 		{"id": "gpt-6.1-sol"},
 		{"id": "kimi-k3"},
 		{"id": "muse-wonder-1.0"},
+		{"id": "deepseek-v4.1-flash"},
+		{"id": "codebuddy/deepseek-v4.1-flash"},
+		{"id": "glm-5.4"},
+		{"id": "mixed-codebuddy-model"},
 	}
 	providers := map[string][]string{
-		"gpt-6.1-sol":     {"codex"},
-		"kimi-k3":         {"kimi"},
-		"muse-wonder-1.0": {"meta"},
+		"gpt-6.1-sol":                   {"codex"},
+		"kimi-k3":                       {"kimi"},
+		"muse-wonder-1.0":               {"meta"},
+		"deepseek-v4.1-flash":           {"codebuddy"},
+		"codebuddy/deepseek-v4.1-flash": {"codebuddy"},
+		"glm-5.4":                       {"codebuddy"},
+		"mixed-codebuddy-model":         {"codebuddy", "meta"},
 	}
 
-	resp := BuildResponseForClient(available, func(id string) []string {
+	providersForModel := func(id string) []string {
 		return providers[id]
-	}, false, "0.163.0-alpha.10.2")
+	}
+	resp := BuildResponseForClient(available, providersForModel, false, "0.163.0-alpha.10.2")
+	ApplyCodeBuddyCodeMode(resp, providersForModel, []string{"deepseek-v4.1-flash", "mixed-codebuddy-model", "kimi-k3"})
 	models, ok := resp["models"].([]map[string]any)
-	if !ok || len(models) != 3 {
-		t.Fatalf("models = %#v, want 3 entries", resp["models"])
+	if !ok || len(models) != 7 {
+		t.Fatalf("models = %#v, want 7 entries", resp["models"])
 	}
 
 	bySlug := make(map[string]map[string]any, len(models))
@@ -1886,6 +1896,50 @@ func TestCodexClientModelsResponse_DoesNotLeakResponsesLiteOrCodeModeToNonCodexR
 		if got, ok := entry["supports_reasoning_effort_updates"].(bool); !ok || got {
 			t.Errorf("%s supports_reasoning_effort_updates = %#v, want false", slug, entry["supports_reasoning_effort_updates"])
 		}
+	}
+
+	deepseek := bySlug["deepseek-v4.1-flash"]
+	if deepseek == nil {
+		t.Fatal("missing deepseek-v4.1-flash entry")
+	}
+	if got := stringModelValue(deepseek, "tool_mode"); got != "code_mode_only" {
+		t.Errorf("deepseek-v4.1-flash tool_mode = %#v, want code_mode_only", deepseek["tool_mode"])
+	}
+	if got, ok := deepseek["use_responses_lite"].(bool); !ok || !got {
+		t.Errorf("deepseek-v4.1-flash use_responses_lite = %#v, want true", deepseek["use_responses_lite"])
+	}
+	if got, ok := deepseek["supports_reasoning_effort_updates"].(bool); !ok || got {
+		t.Errorf("deepseek-v4.1-flash supports_reasoning_effort_updates = %#v, want false", deepseek["supports_reasoning_effort_updates"])
+	}
+
+	deepseekAlias := bySlug["codebuddy/deepseek-v4.1-flash"]
+	if deepseekAlias == nil {
+		t.Fatal("missing codebuddy/deepseek-v4.1-flash entry")
+	}
+	if got := stringModelValue(deepseekAlias, "tool_mode"); got != "code_mode_only" {
+		t.Errorf("codebuddy/deepseek-v4.1-flash tool_mode = %#v, want code_mode_only", deepseekAlias["tool_mode"])
+	}
+	if got, ok := deepseekAlias["use_responses_lite"].(bool); !ok || !got {
+		t.Errorf("codebuddy/deepseek-v4.1-flash use_responses_lite = %#v, want true", deepseekAlias["use_responses_lite"])
+	}
+
+	glm := bySlug["glm-5.4"]
+	if glm == nil {
+		t.Fatal("missing glm-5.4 entry")
+	}
+	if got := stringModelValue(glm, "tool_mode"); got != "direct" {
+		t.Errorf("glm-5.4 tool_mode = %#v, want direct", glm["tool_mode"])
+	}
+	if got, ok := glm["use_responses_lite"].(bool); !ok || got {
+		t.Errorf("glm-5.4 use_responses_lite = %#v, want false", glm["use_responses_lite"])
+	}
+
+	mixed := bySlug["mixed-codebuddy-model"]
+	if got := stringModelValue(mixed, "tool_mode"); got != "direct" {
+		t.Errorf("mixed-codebuddy-model tool_mode = %#v, want direct", mixed["tool_mode"])
+	}
+	if got, ok := mixed["use_responses_lite"].(bool); !ok || got {
+		t.Errorf("mixed-codebuddy-model use_responses_lite = %#v, want false", mixed["use_responses_lite"])
 	}
 }
 

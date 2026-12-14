@@ -159,6 +159,7 @@ func buildCodexClientModelsWithToolCapabilities(models []map[string]any, provide
 
 		entry := cloneCodexClientModelMap(defaultTemplate)
 		applyCodexClientModelMetadata(entry, id, model, optimizeMultiAgentV2, clientVersion)
+		applyCodexClientProviderCapabilities(entry, id, providersForModel)
 		applyCodexClientMaxTokens(entry, model)
 		applyCodexClientSearchToolSupport(entry, id, false, searchToolProvidersForModel, toolSearchCapabilityForModel)
 		applyCPAWebSearchCapability(entry, id, webSearchCapabilityForModel, clientVersion)
@@ -575,6 +576,32 @@ func applyCodexClientProviderCapabilities(entry map[string]any, id string, provi
 	}
 }
 
+// ApplyCodeBuddyCodeMode opts configured pure CodeBuddy routes into Code Mode.
+// Resolve the public route first, falling back to its base ID for prefixed aliases.
+// The catalog must be freshly built so removing a model also removes its override.
+func ApplyCodeBuddyCodeMode(payload map[string]any, providersForModel ProvidersForModelFunc, modelIDs []string) {
+	if providersForModel == nil || len(modelIDs) == 0 {
+		return
+	}
+	configured := make(map[string]struct{}, len(modelIDs))
+	for _, id := range modelIDs {
+		if id = strings.TrimSpace(id); id != "" {
+			configured[id] = struct{}{}
+		}
+	}
+	models, _ := payload["models"].([]map[string]any)
+	for _, entry := range models {
+		id := strings.TrimSpace(stringModelValue(entry, "slug"))
+		_, exact := configured[id]
+		_, base := configured[codexClientBaseModelID(id)]
+		if (!exact && !base) || !allCodexClientProvidersAre(codexClientModelProviders(id, providersForModel), "codebuddy") {
+			continue
+		}
+		entry["tool_mode"] = "code_mode_only"
+		entry["use_responses_lite"] = true
+	}
+}
+
 // nullCodexClientRequiredOptions clears capabilities that non-Codex models must not advertise.
 // Codex requires these keys to be present; omitting them rejects the entire catalog.
 func nullCodexClientRequiredOptions(entry map[string]any) {
@@ -620,12 +647,19 @@ func isPureCodexProvider(id string, providersForModel ProvidersForModelFunc) boo
 // back to the base ID for prefixed aliases.
 func codexClientModelProviders(id string, providersForModel ProvidersForModelFunc) []string {
 	providers := providersForModel(id)
-	if len(providers) == 0 && strings.Contains(id, "/") {
-		idx := strings.Index(id, "/")
-		base := strings.TrimSpace(id[idx+1:])
+	base := codexClientBaseModelID(id)
+	if len(providers) == 0 && base != strings.TrimSpace(id) {
 		providers = providersForModel(base)
 	}
 	return providers
+}
+
+func codexClientBaseModelID(id string) string {
+	id = strings.TrimSpace(id)
+	if idx := strings.Index(id, "/"); idx >= 0 {
+		return strings.TrimSpace(id[idx+1:])
+	}
+	return id
 }
 
 // allCodexClientProvidersAre reports whether providers is non-empty and every

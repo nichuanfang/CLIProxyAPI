@@ -821,6 +821,9 @@ func (s *Server) handleHomeCodexClientModels(c *gin.Context, clientVersion strin
 		// tool_search, which never consulted Home routes for search support.
 		payload = codexmodels.BuildResponseForClientWithToolCapabilities(models, nil, webSearchCapabilityForModel, applyPatchCapabilityForModel, nil, optimizeMultiAgentV2, clientVersion)
 	}
+	if cfg != nil {
+		codexmodels.ApplyCodeBuddyCodeMode(payload, homeProvidersForModel(entries), cfg.Client.Codex.CodeBuddyCodeModeModels)
+	}
 	if len(decisions) != 0 && home.Current().SupportsDecisions() {
 		s.handlers.ApplyDecisionsModelCapabilities(c, payload, decisions)
 	}

@@ -446,6 +446,24 @@ client:
     # When false (default), only models that natively declare freeform apply_patch advertise it.
     # When true, non-template and bridged models supported by every routing executor also advertise "freeform".
     enable-apply-patch: false
+    # Opt selected models into Responses Lite Code Mode (functions.exec).
+    # Only routes served exclusively by CodeBuddy qualify; mixed/unknown routes are ignored.
+    # Exact, case-sensitive public IDs (including custom aliases) or unprefixed IDs; no wildcards.
+    # Empty (default) disables this override. Add only models verified for this tool protocol.
+    codebuddy-code-mode-models: []
+    # Example:
+    # codebuddy-code-mode-models:
+    #   - deepseek-v4.1-flash
+    # Repair Codex exec_command calls that pair PowerShell syntax or bare Windows rg/fd paths with Bash or omit shell.
+    # Empty (default) disables repair. Set to "powershell" to enable PowerShell compatibility.
+    # The client selects the executable/version. Legacy "pwsh" is an alias for "powershell".
+    # Applies to HTTP, SSE, and WebSocket responses; preserves command text and other arguments.
+    # This is a deployment-wide client setting: leave empty when clients use different shells.
+    shell-compatibility: ""
+    # Remove identical duplicate top-level JSON fields from Codex function-call arguments.
+    # Conflicting values leave the entire argument object unchanged, including its shell.
+    # Applies to HTTP, SSE, and WebSocket responses. Does not rewrite nested objects or scripts.
+    deduplicate-tool-arguments: false
     # When true, optimize Codex Desktop, codex-tui, and codex_cli_rs requests for multi-agent v2.
     # This refreshes Codex spawn_agent model details, removes message parameter encryption,
     # normalizes encrypted agent_message content for Codex, and converts agent_message input
