@@ -7730,6 +7730,36 @@
       }
     },
     {
+      "id": "kimi-k3.2-flash",
+      "object": "model",
+      "created": 1780000000,
+      "owned_by": "codebuddy",
+      "type": "codebuddy",
+      "display_name": "Kimi-K3.2-Flash",
+      "name": "kimi-k3.2-flash",
+      "description": "Kimi K3.2 Flash, a fast multimodal reasoning model.",
+      "context_length": 1048576,
+      "max_completion_tokens": 32000,
+      "supportedInputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "supportedOutputModalities": [
+        "text"
+      ],
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "zero_allowed": false
+      }
+    },
+    {
       "id": "hy4free",
       "object": "model",
       "created": 1780000000,

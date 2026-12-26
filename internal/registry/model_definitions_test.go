@@ -611,6 +611,7 @@ func TestCodeBuddyModels(t *testing.T) {
 		"mimo-v2.6-pro",
 		"hunyuan-chat",
 		"kimi-k3-2",
+		"kimi-k3.2-flash",
 		"hy4free",
 		"hy4std",
 	}
