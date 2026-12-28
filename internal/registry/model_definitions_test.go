@@ -576,7 +576,7 @@ func TestGetDevinModelsFallback(t *testing.T) {
 func TestCodeBuddyModels(t *testing.T) {
 	want := []string{
 		"deepseek-v4.1-flash",
-		"kimi-k3-flash",
+		"kimi-k3.2-flash",
 	}
 	models := GetCodeBuddyModels()
 	if len(models) != len(want) {

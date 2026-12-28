@@ -20,7 +20,7 @@ import (
 
 // TestCodeBuddyUsageRecordsEffectiveReasoningEffort guards that both transports
 // capture usage metadata after defaults and payload rules produced the body that
-// is actually sent upstream. glm-5.1 requires an explicit effort, so a record
+// is actually sent upstream. kimi-k3.2-flash requires an explicit effort, so a record
 // without one would describe a request the executor never makes.
 func TestCodeBuddyUsageRecordsEffectiveReasoningEffort(t *testing.T) {
 	modelRegistry := registry.GetGlobalRegistry()
@@ -36,7 +36,7 @@ func TestCodeBuddyUsageRecordsEffectiveReasoningEffort(t *testing.T) {
 		{
 			name: "payload override stays final",
 			config: config.PayloadConfig{Override: []config.PayloadRule{{
-				Models: []config.PayloadModelRule{{Name: "glm-5.1"}},
+				Models: []config.PayloadModelRule{{Name: "kimi-k3.2-flash"}},
 				Params: map[string]any{"reasoning_effort": "low"},
 			}}},
 			want: "low",
@@ -54,7 +54,7 @@ func TestCodeBuddyUsageRecordsEffectiveReasoningEffort(t *testing.T) {
 					}
 					bodies <- body
 					w.Header().Set("Content-Type", "text/event-stream")
-					_, _ = io.WriteString(w, "data: {\"id\":\"chat-usage\",\"model\":\"glm-5.1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"OK\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":2,\"total_tokens\":7}}\n\ndata: [DONE]\n\n")
+					_, _ = io.WriteString(w, "data: {\"id\":\"chat-usage\",\"model\":\"kimi-k3.2-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"OK\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":2,\"total_tokens\":7}}\n\ndata: [DONE]\n\n")
 				}))
 				t.Cleanup(server.Close)
 
@@ -65,8 +65,8 @@ func TestCodeBuddyUsageRecordsEffectiveReasoningEffort(t *testing.T) {
 					coreusage.RegisterNamedPlugin(t.Name(), codexResponseModelNoopUsagePlugin{})
 				})
 
-				payload := []byte(`{"model":"glm-5.1","input":"Reply OK."}`)
-				req := cliproxyexecutor.Request{Model: "glm-5.1", Payload: payload}
+				payload := []byte(`{"model":"kimi-k3.2-flash","input":"Reply OK."}`)
+				req := cliproxyexecutor.Request{Model: "kimi-k3.2-flash", Payload: payload}
 				opts := cliproxyexecutor.Options{
 					SourceFormat:    sdktranslator.FormatOpenAIResponse,
 					OriginalRequest: payload,

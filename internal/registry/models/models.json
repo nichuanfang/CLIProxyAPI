@@ -6696,14 +6696,14 @@
       }
     },
     {
-      "id": "kimi-k3-flash",
+      "id": "kimi-k3.2-flash",
       "object": "model",
       "created": 1780000000,
       "owned_by": "codebuddy",
       "type": "codebuddy",
-      "display_name": "Kimi-K3-Flash",
-      "name": "kimi-k3-flash",
-      "description": "Kimi K3 Flash, a fast multimodal reasoning model.",
+      "display_name": "Kimi-K3.2-Flash",
+      "name": "kimi-k3.2-flash",
+      "description": "Kimi K3.2 Flash, a fast multimodal reasoning model.",
       "context_length": 1048576,
       "max_completion_tokens": 32000,
       "supportedInputModalities": [
