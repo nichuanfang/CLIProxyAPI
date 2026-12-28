@@ -575,45 +575,8 @@ func TestGetDevinModelsFallback(t *testing.T) {
 
 func TestCodeBuddyModels(t *testing.T) {
 	want := []string{
-		"hy4-preview",
-		"hy3",
-		"hy3-x",
-		"step-5-preview",
-		"space-bunny",
 		"deepseek-v4.1-flash",
-		"glm-5.4",
-		"glm-5.3",
-		"glm-5.3-flash",
-		"glm-5.3-flashx",
-		"minimax-m3-pay",
-		"deepseek-v4-pro",
-		"minimax-m3.1-flash",
-		"deepseek-v3.2",
-		"deepseek-v3-2-volc",
-		"deepseek-v4-flash",
-		"glm-5.0",
-		"glm-5.0-turbo",
-		"glm-5.1",
-		"glm-5.2",
-		"glm-5v-turbo",
-		"kimi-k2.5",
-		"kimi-k2.6",
-		"kimi-k2.7",
-		"kimi-k2.8-preview",
-		"kimi-k3",
-		"kimi-k3-1",
-		"kimi-k3.1-pro",
-		"kimi-k3.1-pro-highspeed",
-		"minimax-m2.7",
-		"minimax-m3",
-		"hy3-preview",
-		"hy4-preview-f",
-		"mimo-v2.6-pro",
-		"hunyuan-chat",
-		"kimi-k3-2",
-		"kimi-k3.2-flash",
-		"hy4free",
-		"hy4std",
+		"kimi-k3-flash",
 	}
 	models := GetCodeBuddyModels()
 	if len(models) != len(want) {
@@ -634,8 +597,10 @@ func TestCodeBuddyModels(t *testing.T) {
 	if len(channel) != len(want) {
 		t.Fatalf("channel count = %d, want %d", len(channel), len(want))
 	}
-	if LookupStaticModelInfo("glm-5.3") == nil {
-		t.Fatal("LookupStaticModelInfo(glm-5.3) = nil")
+	for _, id := range want {
+		if LookupStaticModelInfo(id) == nil {
+			t.Fatalf("LookupStaticModelInfo(%s) = nil", id)
+		}
 	}
 }
 
@@ -649,9 +614,6 @@ func TestCodeBuddyVerifiedCapabilities(t *testing.T) {
 		output     int
 	}{
 		{"deepseek-v4.1-flash", "low,medium,high,xhigh,max,none", 393216},
-		{"glm-5.4", "low,medium,high,xhigh,max,none", 32768},
-		{"glm-5.3", "low,medium,high,max,none", 131072},
-		{"glm-5.3-flash", "low,medium,high,xhigh,max,none", 131072},
 	} {
 		for name, models := range map[string][]*ModelInfo{
 			"provider": GetCodeBuddyModels(),
