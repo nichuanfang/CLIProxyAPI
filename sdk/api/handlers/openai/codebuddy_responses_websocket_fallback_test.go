@@ -57,7 +57,11 @@ func (u *codebuddyFallbackUpstream) handler(t *testing.T) http.HandlerFunc {
 			_, _ = w.Write([]byte("data: [DONE]\n\n"))
 		case "tool":
 			w.Header().Set("Content-Type", "text/event-stream")
-			_, _ = w.Write([]byte(`data: {"id":"chatcmpl-tool","object":"chat.completion.chunk","model":"` + codebuddyFallbackModel + `","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call-1","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Beijing\"}"}}]},"finish_reason":"tool_calls"}]}` + "\n\n"))
+			callID := "call-1"
+			if call > 0 {
+				callID = fmt.Sprintf("call-%d", call+1)
+			}
+			_, _ = fmt.Fprintf(w, `data: {"id":"chatcmpl-tool-%d","object":"chat.completion.chunk","model":"%s","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"%s","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Beijing\"}"}}]},"finish_reason":"tool_calls"}]}`+"\n\n", call+1, codebuddyFallbackModel, callID)
 			_, _ = w.Write([]byte("data: [DONE]\n\n"))
 		case "finish-eof", "truncated", "malformed", "incomplete":
 			w.Header().Set("Content-Type", "text/event-stream")
@@ -492,6 +496,46 @@ func TestResponsesWebsocketCodeBuddyFallbackToolCallContinuation(t *testing.T) {
 	}
 	if got := ojson.GetBytes(bodies[1], "messages.#(role==\"tool\").content").String(); got != "Sunny, 31C" {
 		t.Fatalf("tool result content = %q, want Sunny, 31C: %s", got, bodies[1])
+	}
+}
+
+func TestResponsesWebsocketCodeBuddyFallbackToolCallContinuationAcrossMultipleRounds(t *testing.T) {
+	ginSetTestMode()
+	upstream, conn := newCodeBuddyFallbackWebsocket(t, "tool", "tool", "success")
+
+	writeCodeBuddyWebsocket(t, conn, `{"type":"response.create","model":"`+codebuddyFallbackModel+`","input":[{"type":"message","id":"msg-1","role":"user","content":[{"type":"input_text","text":"weather"}]}]}`)
+	firstCompleted := readCodeBuddyWebsocketEvent(t, conn, wsEventTypeCompleted)
+	firstResponseID := ojson.GetBytes(firstCompleted, "response.id").String()
+	if firstResponseID == "" {
+		t.Fatalf("first tool response has no id: %s", firstCompleted)
+	}
+
+	writeCodeBuddyWebsocket(t, conn, fmt.Sprintf(`{"type":"response.create","previous_response_id":%q,"input":[{"type":"function_call_output","call_id":"call-1","output":"Sunny, 31C"}]}`, firstResponseID))
+	secondCompleted := readCodeBuddyWebsocketEvent(t, conn, wsEventTypeCompleted)
+	secondResponseID := ojson.GetBytes(secondCompleted, "response.id").String()
+	if secondResponseID == "" {
+		t.Fatalf("second tool response has no id: %s", secondCompleted)
+	}
+
+	writeCodeBuddyWebsocket(t, conn, fmt.Sprintf(`{"type":"response.create","previous_response_id":%q,"input":[{"type":"function_call_output","call_id":"call-2","output":"Humidity 60%%"}]}`, secondResponseID))
+	readCodeBuddyWebsocketEvent(t, conn, wsEventTypeCompleted)
+
+	bodies := upstream.bodies()
+	if len(bodies) != 3 {
+		t.Fatalf("codebuddy request count = %d, want 3", len(bodies))
+	}
+	if got := ojson.GetBytes(bodies[1], `messages.#(role=="tool").content`).String(); got != "Sunny, 31C" {
+		t.Fatalf("first tool result in second request = %q, want Sunny, 31C: %s", got, bodies[1])
+	}
+	messages := ojson.GetBytes(bodies[2], "messages").Array()
+	var toolResults []string
+	for _, message := range messages {
+		if message.Get("role").String() == "tool" {
+			toolResults = append(toolResults, message.Get("content").String())
+		}
+	}
+	if len(toolResults) != 2 || toolResults[0] != "Sunny, 31C" || toolResults[1] != "Humidity 60%" {
+		t.Fatalf("third request tool results = %q, want [Sunny, 31C, Humidity 60%%]: %s", toolResults, bodies[2])
 	}
 }
 

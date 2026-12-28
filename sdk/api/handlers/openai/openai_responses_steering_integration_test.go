@@ -28,7 +28,7 @@ import (
 // Exercise the actual downstream handler, auth manager and Codex executor.
 // All coordination uses protocol events, never sleep-based timing guesses.
 func TestResponsesSteeringFullDuplexIntegration(t *testing.T) {
-	for _, scenario := range []string{"successor", "tool_pending", "disconnect_accepted", "disconnect_pending"} {
+	for _, scenario := range []string{"successor", "tool_pending", "multi_tool_pending", "disconnect_accepted", "disconnect_pending"} {
 		t.Run(scenario, func(t *testing.T) {
 			var connections atomic.Int32
 			done := make(chan struct{})
@@ -71,9 +71,15 @@ func TestResponsesSteeringFullDuplexIntegration(t *testing.T) {
 				if scenario == "disconnect_accepted" {
 					return
 				}
-				if scenario == "tool_pending" || scenario == "disconnect_pending" {
-					write(`{"type":"response.completed","response":{"id":"r1","output":[{"type":"function_call","call_id":"call1","name":"lookup","arguments":"{}"}]}}`)
-					write(`{"type":"response.steer.pending","steer":{"id":"s1","previous_response_id":"r1"},"reason":"waiting_for_required_input","required_input":[{"type":"function_call_output","call_id":"call1","name":"lookup"}]}`)
+				if scenario == "tool_pending" || scenario == "multi_tool_pending" || scenario == "disconnect_pending" {
+					output := `{"type":"function_call","call_id":"call1","name":"lookup","arguments":"{}"}`
+					required := `{"type":"function_call_output","call_id":"call1","name":"lookup"}`
+					if scenario == "multi_tool_pending" {
+						output += `,{"type":"function_call","call_id":"call2","name":"lookup_secondary","arguments":"{}"}`
+						required += `,{"type":"function_call_output","call_id":"call2","name":"lookup_secondary"}`
+					}
+					write(`{"type":"response.completed","response":{"id":"r1","output":[` + output + `]}}`)
+					write(`{"type":"response.steer.pending","steer":{"id":"s1","previous_response_id":"r1"},"reason":"waiting_for_required_input","required_input":[` + required + `]}`)
 					if scenario == "disconnect_pending" {
 						return
 					}
@@ -158,8 +164,12 @@ func TestResponsesSteeringFullDuplexIntegration(t *testing.T) {
 				if kind == "response.steer.pending" {
 					pendingSeen = true
 				}
-				if kind == "response.steer.pending" && scenario == "tool_pending" {
-					send([]byte(`{"type":"response.create","previous_response_id":"r1","input":[{"type":"function_call_output","call_id":"call1","output":"found"}]}`))
+				if kind == "response.steer.pending" && (scenario == "tool_pending" || scenario == "multi_tool_pending") {
+					input := `{"type":"function_call_output","call_id":"call1","output":"found"}`
+					if scenario == "multi_tool_pending" {
+						input += `,{"type":"function_call_output","call_id":"call2","output":"found secondary"}`
+					}
+					send([]byte(`{"type":"response.create","previous_response_id":"r1","input":[` + input + `]}`))
 				}
 				if kind == "response.completed" && ojson.GetBytesNoCopy(b, "response.id").String() == "r2" {
 					if strings.HasPrefix(scenario, "disconnect_") {
@@ -173,7 +183,7 @@ func TestResponsesSteeringFullDuplexIntegration(t *testing.T) {
 			if accepted != 2 {
 				t.Fatalf("expected both acknowledgements before termination; got %d", accepted)
 			}
-			if (scenario == "tool_pending" || scenario == "disconnect_pending") && !pendingSeen {
+			if (scenario == "tool_pending" || scenario == "multi_tool_pending" || scenario == "disconnect_pending") && !pendingSeen {
 				t.Fatal("connection ended before the pending event was forwarded")
 			}
 			if !strings.HasPrefix(scenario, "disconnect_") && !completed {
