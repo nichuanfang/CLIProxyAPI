@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/MoeForge/moego/json"
 	"github.com/MoeForge/moego/ojson"
@@ -18,6 +17,7 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor/helps"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/thinking"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/util"
+	sdkauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/auth"
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/usage"
@@ -797,61 +797,7 @@ func (e *CodeBuddyExecutor) Refresh(ctx context.Context, auth *cliproxyauth.Auth
 	if auth == nil {
 		return nil, fmt.Errorf("codebuddy executor: auth is nil")
 	}
-	refreshToken := codeBuddyRefreshToken(auth)
-	if refreshToken == "" {
-		return auth, nil
-	}
-	baseURL := codeBuddyBaseURL(auth)
-	client := codebuddyauth.NewClientWithBaseURL(e.cfg, baseURL)
-	if httpClient := helps.NewProxyAwareHTTPClient(ctx, e.cfg, auth, 0); httpClient != nil {
-		client.SetHTTPClient(httpClient)
-	}
-	token, err := client.RefreshToken(ctx, refreshToken)
-	if err != nil {
-		return nil, err
-	}
-	if auth.Metadata == nil {
-		auth.Metadata = make(map[string]any)
-	}
-	auth.Metadata["access_token"] = token.AccessToken
-	if token.RefreshToken != "" {
-		auth.Metadata["refresh_token"] = token.RefreshToken
-	}
-	if token.ExpiresIn > 0 {
-		auth.Metadata["expires_in"] = token.ExpiresIn
-	}
-	if interval := codebuddyauth.RefreshInterval(token); interval > 0 {
-		auth.Metadata["refresh_interval_seconds"] = int(interval / time.Second)
-	}
-	if expiredAt := codebuddyauth.TokenExpiry(token, time.Now()); !expiredAt.IsZero() {
-		expired := codebuddyauth.FormatExpires(expiredAt)
-		auth.Metadata["expired"] = expired
-	}
-	if _, ok := auth.Metadata["base_url"]; !ok {
-		auth.Metadata["base_url"] = baseURL
-	}
-	if auth.Attributes == nil {
-		auth.Attributes = make(map[string]string)
-	}
-	if auth.Attributes["base_url"] == "" {
-		auth.Attributes["base_url"] = baseURL
-	}
-	if storage, ok := auth.Storage.(*codebuddyauth.TokenStorage); ok && storage != nil {
-		newStorage := *storage
-		newStorage.AccessToken = token.AccessToken
-		if token.RefreshToken != "" {
-			newStorage.RefreshToken = token.RefreshToken
-		}
-		if expiredAt := codebuddyauth.TokenExpiry(token, time.Now()); !expiredAt.IsZero() {
-			newStorage.Expired = codebuddyauth.FormatExpires(expiredAt)
-		}
-		if newStorage.BaseURL == "" {
-			newStorage.BaseURL = baseURL
-		}
-		auth.Storage = &newStorage
-	}
-	auth.Metadata["last_refresh"] = time.Now().Format(time.RFC3339)
-	return auth, nil
+	return sdkauth.RefreshCodeBuddy(ctx, e.cfg, auth, helps.NewProxyAwareHTTPClient(ctx, e.cfg, auth, 0))
 }
 
 func (e *CodeBuddyExecutor) resolveCredentials(auth *cliproxyauth.Auth) (string, string, error) {
@@ -870,12 +816,7 @@ func (e *CodeBuddyExecutor) resolveCredentials(auth *cliproxyauth.Auth) (string,
 }
 
 func codeBuddyBaseURL(auth *cliproxyauth.Auth) string {
-	if auth != nil && auth.Attributes != nil {
-		if baseURL := strings.TrimSpace(auth.Attributes["base_url"]); baseURL != "" {
-			return strings.TrimRight(baseURL, "/")
-		}
-	}
-	return codebuddyauth.DefaultBaseURL
+	return sdkauth.CodeBuddyBaseURL(auth)
 }
 
 func codeBuddyAccessToken(auth *cliproxyauth.Auth) string {

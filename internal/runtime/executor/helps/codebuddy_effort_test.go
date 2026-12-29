@@ -8,6 +8,14 @@ import (
 )
 
 func TestEnsureCodeBuddyReasoningEffort(t *testing.T) {
+	modelRegistry := registry.GetGlobalRegistry()
+	modelRegistry.RegisterClient(t.Name(), "codebuddy", []*registry.ModelInfo{
+		{ID: "test-codebuddy-required", Type: "codebuddy", Thinking: &registry.ThinkingSupport{Levels: []string{"low", "medium", "high"}}},
+		{ID: "test-codebuddy-turbo", Type: "codebuddy", Thinking: &registry.ThinkingSupport{Levels: []string{"low", "medium", "high"}}},
+		{ID: "test-codebuddy-optional", Type: "codebuddy", Thinking: &registry.ThinkingSupport{Levels: []string{"none", "medium"}, ZeroAllowed: true}},
+	})
+	t.Cleanup(func() { modelRegistry.UnregisterClient(t.Name()) })
+
 	tests := []struct {
 		name    string
 		payload string
@@ -16,38 +24,38 @@ func TestEnsureCodeBuddyReasoningEffort(t *testing.T) {
 	}{
 		{
 			name:    "adds default for model requiring effort",
-			payload: `{"model":"glm-5.1","messages":[]}`,
-			model:   "glm-5.1",
+			payload: `{"model":"test-codebuddy-required","messages":[]}`,
+			model:   "test-codebuddy-required",
 			want:    "medium",
 		},
 		{
 			name:    "adds default for turbo model requiring effort",
-			payload: `{"model":"glm-5.0-turbo"}`,
-			model:   "glm-5.0-turbo",
+			payload: `{"model":"test-codebuddy-turbo"}`,
+			model:   "test-codebuddy-turbo",
 			want:    "medium",
 		},
 		{
 			name:    "replaces explicit none",
-			payload: `{"model":"glm-5.1","reasoning_effort":"none"}`,
-			model:   "glm-5.1",
+			payload: `{"model":"test-codebuddy-required","reasoning_effort":"none"}`,
+			model:   "test-codebuddy-required",
 			want:    "medium",
 		},
 		{
 			name:    "keeps explicit level",
-			payload: `{"model":"glm-5.1","reasoning_effort":"max"}`,
-			model:   "glm-5.1",
+			payload: `{"model":"test-codebuddy-required","reasoning_effort":"max"}`,
+			model:   "test-codebuddy-required",
 			want:    "max",
 		},
 		{
 			name:    "leaves other models untouched",
-			payload: `{"model":"glm-5.3"}`,
-			model:   "glm-5.3",
+			payload: `{"model":"test-codebuddy-optional"}`,
+			model:   "test-codebuddy-optional",
 			want:    "",
 		},
 		{
 			name:    "leaves invalid payload untouched",
 			payload: `not json`,
-			model:   "glm-5.1",
+			model:   "test-codebuddy-required",
 			want:    "",
 		},
 	}

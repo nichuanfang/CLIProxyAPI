@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/MoeForge/moego/json"
@@ -21,6 +22,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/client/codex/optimize-multi-agent-v2"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/clienterror"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/codexvideo"
+	internalconfig "github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	. "github.com/router-for-me/CLIProxyAPI/v8/internal/constant"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/httpwire"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/interfaces"
@@ -76,9 +79,12 @@ type responsesSSEFramer struct {
 	failureEvent         string
 	isCodexClient        bool
 	dataFrames           int
+	droppedSeq           int64
 	writeErr             error
 	canComplete          func() bool
 	toolCompatibility    *codexToolCompatibility
+	diagnostics          *responsesStreamDiagnostics
+	textCompatibility    *codexTextCompatibility
 }
 
 func (f *responsesSSEFramer) WriteChunk(w io.Writer, chunk []byte) {
@@ -212,10 +218,11 @@ func (f *responsesSSEFramer) Flush(w io.Writer) {
 	defer func() {
 		if f.toolCompatibility != nil {
 			for _, frame := range f.toolCompatibility.sseOutput(f.toolCompatibility.drain(false)) {
-				if f.writeErr == nil {
-					f.writeErr = writeResponsesSSEChunk(w, f.repairFrame(frame))
-				}
+				f.writeTextCompatibleFrame(w, frame)
 			}
+		}
+		for _, frame := range f.textCompatibility.flushSSE() {
+			f.writeFinalFrame(w, frame)
 		}
 	}()
 	if len(f.nextFieldSuffix) > 0 {
@@ -254,11 +261,29 @@ func (f *responsesSSEFramer) Flush(w io.Writer) {
 }
 
 func (f *responsesSSEFramer) writeFrame(w io.Writer, frame []byte) {
-	for _, repaired := range f.toolCompatibility.sseFrame(responsesSSERecoverJSONFrame(frame, f.syntheticBreaks)) {
-		if f.writeErr == nil {
-			f.writeErr = writeResponsesSSEChunk(w, f.repairFrame(repaired))
-		}
+	frame = responsesSSERecoverJSONFrame(frame, f.syntheticBreaks)
+	f.diagnostics.observeSSE("executor", frame)
+	for _, repaired := range f.toolCompatibility.sseFrame(frame) {
+		f.writeTextCompatibleFrame(w, repaired)
 	}
+}
+
+func (f *responsesSSEFramer) writeTextCompatibleFrame(w io.Writer, frame []byte) {
+	if f.isCodexClient && f.textCompatibility == nil {
+		f.textCompatibility = &codexTextCompatibility{}
+	}
+	for _, output := range f.textCompatibility.sseFrame(frame) {
+		f.writeFinalFrame(w, output)
+	}
+}
+
+func (f *responsesSSEFramer) writeFinalFrame(w io.Writer, frame []byte) {
+	if f.writeErr != nil {
+		return
+	}
+	frame = f.repairFrame(frame)
+	f.diagnostics.observeSSE("downstream", frame)
+	f.writeErr = writeResponsesSSEChunk(w, frame)
 }
 
 func (f *responsesSSEFramer) shouldFilterPrivateEvent(streamEvent, payloadType string) bool {
@@ -297,10 +322,80 @@ func (f *responsesSSEFramer) shouldFilterPrivateEvent(streamEvent, payloadType s
 	return check(streamEvent) || check(payloadType)
 }
 
+func responsesPayloadSequenceNumber(payload []byte) (int64, bool) {
+	if len(payload) == 0 || !json.Valid(payload) {
+		return 0, false
+	}
+	return responsesValidPayloadSequenceNumber(payload)
+}
+
+func responsesValidPayloadSequenceNumber(payload []byte) (int64, bool) {
+	seq := ojson.GetBytesNoCopy(payload, "sequence_number")
+	if !seq.Exists() || seq.Type != ojson.Number {
+		return 0, false
+	}
+	val, errParse := strconv.ParseInt(strings.TrimSpace(seq.Raw), 10, 64)
+	if errParse != nil || val < 0 {
+		return 0, false
+	}
+	return val, true
+}
+
+func clampShiftedSequenceNumber(seq, droppedSeq int64) int64 {
+	if droppedSeq <= 0 {
+		return seq
+	}
+	adjusted := seq - droppedSeq
+	if adjusted < 0 {
+		return 0
+	}
+	return adjusted
+}
+
+func shiftedResponsesPayloadSequenceNumber(payload []byte, droppedSeq int64) (int64, bool) {
+	if droppedSeq <= 0 {
+		return 0, false
+	}
+	seq, okSeq := responsesValidPayloadSequenceNumber(payload)
+	if !okSeq {
+		return 0, false
+	}
+	adjusted := clampShiftedSequenceNumber(seq, droppedSeq)
+	if adjusted == seq {
+		return adjusted, false
+	}
+	return adjusted, true
+}
+
+func shiftResponsesPayloadSequenceNumberBytes(payload []byte, droppedSeq int64) ([]byte, bool) {
+	if droppedSeq <= 0 || len(payload) == 0 || !json.Valid(payload) {
+		return payload, false
+	}
+	adjusted, okShift := shiftedResponsesPayloadSequenceNumber(payload, droppedSeq)
+	if !okShift {
+		return payload, false
+	}
+	doc := ojson.NewDoc(payload)
+	if errSet := doc.Set("sequence_number", adjusted); errSet != nil {
+		return payload, false
+	}
+	return doc.Bytes(), true
+}
+
+func (f *responsesSSEFramer) recordDroppedSequence(payload []byte, hasPayload bool) {
+	if f == nil || !hasPayload {
+		return
+	}
+	if _, okSeq := responsesPayloadSequenceNumber(payload); okSeq {
+		f.droppedSeq++
+	}
+}
+
 func (f *responsesSSEFramer) repairFrame(frame []byte) []byte {
 	payload, ok := responsesSSEDataPayload(frame)
 	streamEvent := responsesSSEEventName(frame)
 	if streamEvent != "" && f.shouldFilterPrivateEvent(streamEvent, "") {
+		f.recordDroppedSequence(payload, ok)
 		return nil
 	}
 	if !ok || len(payload) == 0 {
@@ -310,8 +405,9 @@ func (f *responsesSSEFramer) repairFrame(frame []byte) []byte {
 		f.dataFrames++
 		return frame
 	}
-	payloadType := ojson.GetBytesNoCopy(payload, "type").String()
+	payloadType := strings.TrimSpace(ojson.GetBytesNoCopy(payload, "type").String())
 	if f.shouldFilterPrivateEvent(streamEvent, payloadType) {
+		f.recordDroppedSequence(payload, true)
 		return nil
 	}
 	if !json.Valid(payload) {
@@ -319,17 +415,30 @@ func (f *responsesSSEFramer) repairFrame(frame []byte) []byte {
 	}
 
 	f.dataFrames++
+	if payloadType == "response.created" || (payloadType == "" && streamEvent == "response.created") {
+		f.droppedSeq = 0
+	}
 
 	if responsesSSEErrorEvent(payloadType) || responsesSSEPayloadHasErrorForEvent(streamEvent, payload) {
 		if payloadType != "" {
 			f.lastEvent = sanitizeResponsesStreamEventName(payloadType)
 		}
+		if payloadType == "response.incomplete" && (streamEvent == "" || streamEvent == payloadType) {
+			refusalDoc := ojson.NewDoc(payload)
+			if sanitizeResponsesContentFilterRefusalDoc(refusalDoc) {
+				if adjusted, okShift := shiftedResponsesPayloadSequenceNumber(payload, f.droppedSeq); okShift {
+					_ = refusalDoc.Set("sequence_number", adjusted)
+				}
+				f.terminalEvent = payloadType
+				return responsesSSEFrameWithData(frame, refusalDoc.Bytes())
+			}
+		}
 		return f.repairErrorPayload(payload)
 	}
 	eventType := payloadType
-	if responsesSSETerminalEvent(streamEvent) {
+	if eventType == "" {
 		eventType = streamEvent
-	} else if eventType == "" {
+	} else if responsesSSEErrorEvent(streamEvent) && (responsesSSETypeDenotesError(payloadType) || responsesSSETerminalEvent(payloadType)) {
 		eventType = streamEvent
 	}
 	if eventType != "" {
@@ -342,16 +451,52 @@ func (f *responsesSSEFramer) repairFrame(frame []byte) []byte {
 		f.terminalEvent = eventType
 	}
 
+	var payloadDoc *ojson.Doc
 	switch eventType {
 	case "response.output_item.done":
 		f.recordOutputItem(payload)
 	case "response.completed":
-		repaired := f.repairCompletedPayload(payload)
-		if !bytes.Equal(repaired, payload) {
-			return responsesSSEFrameWithData(frame, repaired)
+		if repairedOutput, okRepair := f.repairedCompletedOutputBytes(payload); okRepair {
+			payloadDoc = ojson.NewDoc(payload)
+			if errSet := payloadDoc.SetRawBytes("response.output", repairedOutput); errSet != nil {
+				payloadDoc = nil
+			}
 		}
 	}
+	if f.droppedSeq > 0 {
+		if adjusted, okShift := shiftedResponsesPayloadSequenceNumber(payload, f.droppedSeq); okShift {
+			if payloadDoc == nil {
+				payloadDoc = ojson.NewDoc(payload)
+			}
+			_ = payloadDoc.Set("sequence_number", adjusted)
+		}
+	}
+	if payloadDoc != nil {
+		frame = responsesSSEFrameWithData(frame, payloadDoc.Bytes())
+	}
+	if responsesSSETerminalEvent(streamEvent) && !responsesSSETerminalEvent(eventType) {
+		return responsesSSEFrameWithEvent(frame, eventType)
+	}
 	return frame
+}
+
+// sanitizeResponsesContentFilterRefusalDoc keeps the incomplete turn intact on SSE
+// and WebSocket. Only accept the code/message pair, never an explicit failure.
+func sanitizeResponsesContentFilterRefusalDoc(doc *ojson.Doc) bool {
+	response := doc.Get("response")
+	if response.Get("status").Str != "incomplete" || response.Get("incomplete_details.reason").Str != "content_filter" {
+		return false
+	}
+	if doc.Get("error").Type != ojson.Null || doc.Get("body.error").Type != ojson.Null || (doc.Get("code").Exists() && doc.Get("message").Exists()) {
+		return false
+	}
+	details := response.Get("error").Map()
+	if len(details) != 2 || details["code"].Str == "" || details["message"].Str == "" {
+		return false
+	}
+	_ = doc.Set("response.error.code", sanitizeResponsesStreamErrorNode(details["code"].Str))
+	_ = doc.Set("response.error.message", sanitizeResponsesStreamErrorNode(details["message"].Str))
+	return true
 }
 
 func responsesSSEPayloadErrorMessage(payload []byte) *interfaces.ErrorMessage {
@@ -453,8 +598,15 @@ func (f *responsesSSEFramer) repairErrorPayload(payload []byte) []byte {
 	}
 	f.terminalEvent = failureEvent
 	errText := responsesStreamErrorText(errMsg, status)
+	if f != nil && f.droppedSeq > 0 {
+		if shiftedErrText, okShift := shiftResponsesPayloadSequenceNumberBytes([]byte(errText), f.droppedSeq); okShift {
+			errText = string(shiftedErrText)
+		}
+	}
 	seq := 0
-	if s := ojson.GetBytesNoCopy(payload, "sequence_number"); s.Exists() {
+	if origSeq, okSeq := responsesPayloadSequenceNumber(payload); okSeq {
+		seq = int(clampShiftedSequenceNumber(origSeq, f.droppedSeq))
+	} else if s := ojson.GetBytesNoCopy(payload, "sequence_number"); s.Exists() {
 		seq = int(s.Int())
 	} else if origSeq := ojson.Get(errText, "sequence_number"); origSeq.Exists() {
 		seq = int(origSeq.Int())
@@ -648,6 +800,26 @@ func responsesSSEFrameWithData(frame, payload []byte) []byte {
 	return out.Bytes()
 }
 
+func responsesSSEFrameWithEvent(frame []byte, eventName string) []byte {
+	var out bytes.Buffer
+	if eventName != "" && !strings.ContainsAny(eventName, "\r\n") {
+		out.WriteString("event: ")
+		out.WriteString(eventName)
+		out.WriteByte('\n')
+	}
+	for _, line := range bytes.Split(frame, []byte("\n")) {
+		line = bytes.TrimRight(line, "\r")
+		trimmed := bytes.TrimSpace(line)
+		if len(trimmed) == 0 || bytes.HasPrefix(trimmed, []byte("event:")) {
+			continue
+		}
+		out.Write(line)
+		out.WriteByte('\n')
+	}
+	out.WriteByte('\n')
+	return out.Bytes()
+}
+
 func (f *responsesSSEFramer) recordOutputItem(payload []byte) {
 	var fieldsBuf [2]ojson.Result
 	fields := ojson.GetManyBytesNoCopy(fieldsBuf[:0], payload, "item", "output_index")
@@ -671,13 +843,13 @@ func (f *responsesSSEFramer) recordOutputItem(payload []byte) {
 	f.unindexedOutputItems = append(f.unindexedOutputItems, append([]byte(nil), item.Raw...))
 }
 
-func (f *responsesSSEFramer) repairCompletedPayload(payload []byte) []byte {
+func (f *responsesSSEFramer) repairedCompletedOutputBytes(payload []byte) ([]byte, bool) {
 	if len(f.outputOrder) == 0 && len(f.unindexedOutputItems) == 0 {
-		return payload
+		return nil, false
 	}
 	output := ojson.GetBytesNoCopy(payload, "response.output")
 	if output.Exists() && (!output.IsArray() || len(output.Array()) > 0) {
-		return payload
+		return nil, false
 	}
 
 	var outputJSON bytes.Buffer
@@ -704,12 +876,19 @@ func (f *responsesSSEFramer) repairCompletedPayload(payload []byte) []byte {
 		written++
 	}
 	outputJSON.WriteByte(']')
+	return outputJSON.Bytes(), true
+}
 
-	repaired, err := ojson.SetRawBytes(payload, "response.output", outputJSON.Bytes())
-	if err != nil {
+func (f *responsesSSEFramer) repairCompletedPayload(payload []byte) []byte {
+	repairedOutput, okRepair := f.repairedCompletedOutputBytes(payload)
+	if !okRepair {
 		return payload
 	}
-	return repaired
+	doc := ojson.NewDoc(payload)
+	if errSet := doc.SetRawBytes("response.output", repairedOutput); errSet != nil {
+		return payload
+	}
+	return doc.Bytes()
 }
 
 func responsesSSEFrameLen(chunk []byte) int {
@@ -876,6 +1055,7 @@ func responsesSSEDataEndsInsideJSONString(chunk []byte) bool {
 type OpenAIResponsesAPIHandler struct {
 	*handlers.BaseAPIHandler
 	AccessManager *sdkaccess.Manager
+	videos        *codexvideo.Store
 }
 
 // NewOpenAIResponsesAPIHandler creates a new OpenAIResponses API handlers instance.
@@ -889,6 +1069,7 @@ type OpenAIResponsesAPIHandler struct {
 func NewOpenAIResponsesAPIHandler(apiHandlers *handlers.BaseAPIHandler) *OpenAIResponsesAPIHandler {
 	return &OpenAIResponsesAPIHandler{
 		BaseAPIHandler: apiHandlers,
+		videos:         codexvideo.NewStore(),
 	}
 }
 
@@ -940,6 +1121,7 @@ func (h *OpenAIResponsesAPIHandler) prepareCodexMultiAgentV2ToolsDoc(c *gin.Cont
 		requestHeaders,
 		cfg.Client.Codex.OptimizeMultiAgentV2,
 		homeEnabled,
+		cfg.Client.Codex.ExtraUserAgents...,
 	)
 	if prepared && c != nil {
 		c.Set(multiagentv2.CodexMultiAgentV2ToolsPreparedContextKey, true)
@@ -1019,6 +1201,9 @@ func (h *OpenAIResponsesAPIHandler) Responses(c *gin.Context) {
 		return
 	}
 
+	if h.handleVideo(c, rawJSON) {
+		return
+	}
 	rawJSON = h.prepareCodexRequestPayload(c, rawJSON)
 
 	// Check if the client requested a streaming response.
@@ -1104,7 +1289,10 @@ func (h *OpenAIResponsesAPIHandler) handleNonStreamingResponse(c *gin.Context, r
 		return
 	}
 	handlers.WriteUpstreamHeaders(c.Writer.Header(), upstreamHeaders)
+	diagnostics := h.newResponsesStreamDiagnostics(c, rawJSON, "http")
+	diagnostics.observeResponse("executor", resp)
 	resp = h.newCodexToolCompatibility(c).response(resp)
+	diagnostics.observeResponse("downstream", resp)
 	_, _ = c.Writer.Write(resp)
 	cliCancel()
 }
@@ -1179,13 +1367,14 @@ func (h *OpenAIResponsesAPIHandler) handleStreamingResponse(c *gin.Context, rawJ
 	waitKeepAliveC, canWriteWaitKeepAlive, stopWaitKeepAlive := h.StartContinuityWaitKeepAliveForPeek(c, keepAliveC)
 	defer stopWaitKeepAlive()
 
-	isCodexClient := isCodexResponsesClientRequest(c)
+	isCodexClient := isCodexResponsesClientRequest(c, h.codexExtraUserAgents()...)
 	failureEvent := "error"
 	if isCodexClient {
 		failureEvent = "response.failed"
 	}
 	framer := &responsesSSEFramer{failureEvent: failureEvent, isCodexClient: isCodexClient, canComplete: func() bool { return usage.StreamDeliverySupported(cliCtx) }}
 	framer.toolCompatibility = h.newCodexToolCompatibility(c)
+	framer.diagnostics = h.newResponsesStreamDiagnostics(c, rawJSON, "sse")
 	var initialOutput bytes.Buffer
 
 	// Peek at the first complete SSE data frame.
@@ -1329,13 +1518,24 @@ func (h *OpenAIResponsesAPIHandler) handleStreamingResponse(c *gin.Context, rawJ
 	}
 }
 
+func (h *OpenAIResponsesAPIHandler) codexExtraUserAgents() []string {
+	if h == nil {
+		return nil
+	}
+	if cfg := h.CurrentConfig(); cfg != nil {
+		return cfg.Client.Codex.ExtraUserAgents
+	}
+	return nil
+}
+
 // isCodexResponsesClientRequest reports whether the request originates from a Codex client,
-// including launches with a custom originator that still send Codex-specific headers.
-func isCodexResponsesClientRequest(c *gin.Context) bool {
+// including configured extra User-Agents or launches with a custom originator that still
+// send Codex-specific headers.
+func isCodexResponsesClientRequest(c *gin.Context, extraUserAgents ...string) bool {
 	if c == nil || c.Request == nil {
 		return false
 	}
-	if multiagentv2.IsCodexClientUserAgent(c.GetHeader("User-Agent")) {
+	if multiagentv2.IsCodexClientUserAgent(c.GetHeader("User-Agent"), extraUserAgents...) {
 		return true
 	}
 
@@ -1343,7 +1543,7 @@ func isCodexResponsesClientRequest(c *gin.Context) bool {
 	case "codex desktop", "codex-tui", "codex_cli_rs":
 		return true
 	default:
-		if strings.HasPrefix(originator, "codex desktop/") || strings.HasPrefix(originator, "codex-tui/") || strings.HasPrefix(originator, "codex_cli_rs/") {
+		if strings.HasPrefix(originator, "codex desktop/") || strings.HasPrefix(originator, "codex-tui/") || strings.HasPrefix(originator, "codex_cli_rs/") || internalconfig.MatchCodexExtraOriginator(originator, extraUserAgents) {
 			return true
 		}
 	}
@@ -1358,7 +1558,7 @@ const (
 )
 
 var (
-	responsesStreamSensitiveValuePattern = regexp.MustCompile(`(?i)((?:"?(?:api[_-]?key|access[_-]?token|token|authorization|secret)"?)\s*[=:]\s*"?)([^\s"&,;}]+)`)
+	responsesStreamSensitiveValuePattern = regexp.MustCompile(`(?i)((?:"?(?:api[_-]?key|access[_-]?token|token|authorization|secret)"?)\s*[=:]\s*"?(?:Bearer\s+)?)([^\s"&,;}]+)`)
 	responsesStreamBearerPattern         = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+`)
 )
 
@@ -1525,7 +1725,7 @@ func (h *OpenAIResponsesAPIHandler) forwardResponsesStream(c *gin.Context, flush
 	if framer == nil {
 		framer = &responsesSSEFramer{}
 	}
-	if isCodexResponsesClientRequest(c) {
+	if isCodexResponsesClientRequest(c, h.codexExtraUserAgents()...) {
 		framer.failureEvent = "response.failed"
 		framer.isCodexClient = true
 	} else {
@@ -1553,10 +1753,16 @@ func (h *OpenAIResponsesAPIHandler) forwardResponsesStream(c *gin.Context, flush
 		if errMsg.StatusCode > 0 {
 			status = errMsg.StatusCode
 		}
+		status, _ = h.ResolveCooldownStatusCode(status, errMsg.Error)
 		errText := responsesStreamErrorText(errMsg, status)
 		h.logResponsesStreamError(c, framer, errMsg)
 		if framer.terminalEvent != "" {
 			return
+		}
+		if framer != nil && framer.droppedSeq > 0 {
+			if shiftedErrText, okShift := shiftResponsesPayloadSequenceNumberBytes([]byte(errText), framer.droppedSeq); okShift {
+				errText = string(shiftedErrText)
+			}
 		}
 		seq := 0
 		if framer != nil {
@@ -1565,7 +1771,7 @@ func (h *OpenAIResponsesAPIHandler) forwardResponsesStream(c *gin.Context, flush
 		if origSeq := ojson.Get(errText, "sequence_number"); origSeq.Exists() {
 			seq = int(origSeq.Int())
 		}
-		if isCodexResponsesClientRequest(c) {
+		if isCodexResponsesClientRequest(c, h.codexExtraUserAgents()...) {
 			chunk := handlers.BuildOpenAIResponsesStreamFailedChunk(status, errText, seq)
 			_, _ = fmt.Fprintf(c.Writer, "\nevent: response.failed\ndata: %s\n\n", string(chunk))
 			return

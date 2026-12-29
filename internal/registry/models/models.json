@@ -188,6 +188,33 @@
       }
     },
     {
+      "id": "claude-opus-5.6",
+      "object": "model",
+      "owned_by": "copilot",
+      "type": "copilot",
+      "display_name": "Claude Opus 5.6",
+      "context_length": 1000000,
+      "inputTokenLimit": 1000000,
+      "outputTokenLimit": 128000,
+      "max_completion_tokens": 128000,
+      "supportedInputModalities": [
+        "text",
+        "image"
+      ],
+      "supportedOutputModalities": [
+        "text"
+      ],
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ]
+      }
+    },
+    {
       "id": "claude-opus-5.5",
       "object": "model",
       "owned_by": "copilot",
@@ -240,6 +267,33 @@
           "max"
         ],
         "zero_allowed": true
+      }
+    },
+    {
+      "id": "claude-sonnet-5.6",
+      "object": "model",
+      "owned_by": "copilot",
+      "type": "copilot",
+      "display_name": "Claude Sonnet 5.6",
+      "context_length": 1000000,
+      "inputTokenLimit": 936000,
+      "outputTokenLimit": 128000,
+      "max_completion_tokens": 128000,
+      "supportedInputModalities": [
+        "text",
+        "image"
+      ],
+      "supportedOutputModalities": [
+        "text"
+      ],
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ]
       }
     },
     {
@@ -366,6 +420,33 @@
           "low",
           "medium",
           "high"
+        ]
+      }
+    },
+    {
+      "id": "gemini-helium",
+      "object": "model",
+      "owned_by": "copilot",
+      "type": "copilot",
+      "display_name": "Gemini Helium",
+      "context_length": 1048576,
+      "inputTokenLimit": 983040,
+      "outputTokenLimit": 65536,
+      "max_completion_tokens": 65536,
+      "supportedInputModalities": [
+        "text",
+        "image"
+      ],
+      "supportedOutputModalities": [
+        "text"
+      ],
+      "thinking": {
+        "levels": [
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh"
         ]
       }
     },
@@ -1119,6 +1200,38 @@
       ]
     },
     {
+      "id": "claude-opus-5-6",
+      "object": "model",
+      "created": 1797811200,
+      "owned_by": "anthropic",
+      "type": "claude",
+      "display_name": "Claude Opus 5.6",
+      "description": "Claude Opus 5.6 for long-running coding agents and complex knowledge work",
+      "context_length": 1000000,
+      "max_completion_tokens": 128000,
+      "thinking": {
+        "zero_allowed": false,
+        "dynamic_allowed": true,
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ]
+      },
+      "supportedInputModalities": [
+        "text",
+        "image"
+      ],
+      "supportedOutputModalities": [
+        "text"
+      ],
+      "native_capabilities": {
+        "web_search": true
+      }
+    },
+    {
       "id": "claude-opus-5-5",
       "native_capabilities": {
         "web_search": true
@@ -1149,6 +1262,38 @@
       "supportedOutputModalities": [
         "text"
       ]
+    },
+    {
+      "id": "claude-sonnet-5-6",
+      "object": "model",
+      "created": 1797811200,
+      "owned_by": "anthropic",
+      "type": "claude",
+      "display_name": "Claude Sonnet 5.6",
+      "description": "Claude Sonnet 5.6 for fast coding, agentic tasks, and enterprise workflows",
+      "context_length": 1000000,
+      "max_completion_tokens": 128000,
+      "thinking": {
+        "zero_allowed": false,
+        "dynamic_allowed": true,
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ]
+      },
+      "supportedInputModalities": [
+        "text",
+        "image"
+      ],
+      "supportedOutputModalities": [
+        "text"
+      ],
+      "native_capabilities": {
+        "web_search": true
+      }
     },
     {
       "id": "claude-sonnet-5-5",
@@ -1553,6 +1698,44 @@
       "supportedInputModalities": [
         "text",
         "image"
+      ],
+      "supportedOutputModalities": [
+        "text",
+        "image"
+      ],
+      "native_capabilities": {
+        "web_search": true
+      }
+    },
+    {
+      "id": "gemini-nano-banana-3",
+      "object": "model",
+      "created": 1796688000,
+      "owned_by": "google",
+      "type": "gemini",
+      "display_name": "Gemini Nano Banana 3",
+      "name": "models/gemini-nano-banana-3",
+      "version": "3.0",
+      "description": "Gemini Nano Banana 3",
+      "inputTokenLimit": 131072,
+      "outputTokenLimit": 65536,
+      "supportedGenerationMethods": [
+        "generateContent",
+        "countTokens",
+        "createCachedContent",
+        "batchGenerateContent"
+      ],
+      "thinking": {
+        "levels": [
+          "minimal",
+          "medium",
+          "high"
+        ]
+      },
+      "supportedInputModalities": [
+        "text",
+        "image",
+        "video"
       ],
       "supportedOutputModalities": [
         "text",
@@ -2245,6 +2428,44 @@
       "supportedInputModalities": [
         "text",
         "image"
+      ],
+      "supportedOutputModalities": [
+        "text",
+        "image"
+      ],
+      "native_capabilities": {
+        "web_search": true
+      }
+    },
+    {
+      "id": "gemini-nano-banana-3",
+      "object": "model",
+      "created": 1796688000,
+      "owned_by": "google",
+      "type": "gemini",
+      "display_name": "Gemini Nano Banana 3",
+      "name": "models/gemini-nano-banana-3",
+      "version": "3.0",
+      "description": "Gemini Nano Banana 3",
+      "inputTokenLimit": 131072,
+      "outputTokenLimit": 65536,
+      "supportedGenerationMethods": [
+        "generateContent",
+        "countTokens",
+        "createCachedContent",
+        "batchGenerateContent"
+      ],
+      "thinking": {
+        "levels": [
+          "minimal",
+          "medium",
+          "high"
+        ]
+      },
+      "supportedInputModalities": [
+        "text",
+        "image",
+        "video"
       ],
       "supportedOutputModalities": [
         "text",
@@ -3426,6 +3647,44 @@
       }
     },
     {
+      "id": "gemini-nano-banana-3",
+      "object": "model",
+      "created": 1796688000,
+      "owned_by": "google",
+      "type": "gemini",
+      "display_name": "Gemini Nano Banana 3",
+      "name": "models/gemini-nano-banana-3",
+      "version": "3.0",
+      "description": "Gemini Nano Banana 3",
+      "inputTokenLimit": 131072,
+      "outputTokenLimit": 65536,
+      "supportedGenerationMethods": [
+        "generateContent",
+        "countTokens",
+        "createCachedContent",
+        "batchGenerateContent"
+      ],
+      "thinking": {
+        "levels": [
+          "minimal",
+          "medium",
+          "high"
+        ]
+      },
+      "supportedInputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "supportedOutputModalities": [
+        "text",
+        "image"
+      ],
+      "native_capabilities": {
+        "web_search": true
+      }
+    },
+    {
       "id": "gemini-3.5-flash",
       "object": "model",
       "created": 1779235200,
@@ -3900,6 +4159,46 @@
   ],
   "codex-team": [
     {
+      "id": "gpt-6.3-astra",
+      "object": "model",
+      "created": 1797033600,
+      "owned_by": "openai",
+      "type": "openai",
+      "display_name": "GPT 6.3 Astra",
+      "version": "gpt-6.3",
+      "description": "GPT-6.3 Astra for complex coding and professional work.",
+      "context_length": 272000,
+      "max_completion_tokens": 128000,
+      "supported_parameters": [
+        "tools"
+      ],
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "modes": [
+          "ultra",
+          "persistent"
+        ]
+      },
+      "supportedInputModalities": [
+        "text",
+        "image",
+        "audio"
+      ],
+      "supportedOutputModalities": [
+        "text"
+      ],
+      "native_capabilities": {
+        "web_search": true
+      },
+      "support_configuration_update": true
+    },
+    {
       "id": "gpt-6.2-astra",
       "object": "model",
       "created": 1794942000,
@@ -3920,6 +4219,9 @@
           "high",
           "xhigh",
           "max"
+        ],
+        "modes": [
+          "ultra"
         ]
       },
       "supportedInputModalities": [
@@ -3942,7 +4244,7 @@
       "type": "openai",
       "display_name": "GPT 6.2 Sol",
       "version": "gpt-6.2",
-      "description": "GPT-6.2 Astra is our go-to model for everyday work, from coding to powering agents at scale.",
+      "description": "GPT-6.2 Sol is our go-to model for everyday work, from coding to powering agents at scale.",
       "context_length": 500000,
       "max_completion_tokens": 128000,
       "supported_parameters": [
@@ -3955,6 +4257,9 @@
           "high",
           "xhigh",
           "max"
+        ],
+        "modes": [
+          "ultra"
         ]
       },
       "supportedInputModalities": [
@@ -3990,6 +4295,9 @@
           "high",
           "xhigh",
           "max"
+        ],
+        "modes": [
+          "ultra"
         ]
       },
       "supportedInputModalities": [
@@ -4025,6 +4333,9 @@
           "high",
           "xhigh",
           "max"
+        ],
+        "modes": [
+          "ultra"
         ]
       },
       "supportedInputModalities": [
@@ -4060,6 +4371,9 @@
           "high",
           "xhigh",
           "max"
+        ],
+        "modes": [
+          "ultra"
         ]
       },
       "supportedInputModalities": [
@@ -4095,6 +4409,9 @@
           "high",
           "xhigh",
           "max"
+        ],
+        "modes": [
+          "ultra"
         ]
       },
       "supportedInputModalities": [
@@ -4200,6 +4517,9 @@
           "high",
           "xhigh",
           "max"
+        ],
+        "modes": [
+          "ultra"
         ]
       },
       "supportedInputModalities": [
@@ -4234,6 +4554,9 @@
           "high",
           "xhigh",
           "max"
+        ],
+        "modes": [
+          "ultra"
         ]
       },
       "supportedInputModalities": [
@@ -4323,6 +4646,46 @@
   ],
   "codex-plus": [
     {
+      "id": "gpt-6.3-astra",
+      "object": "model",
+      "created": 1797033600,
+      "owned_by": "openai",
+      "type": "openai",
+      "display_name": "GPT 6.3 Astra",
+      "version": "gpt-6.3",
+      "description": "GPT-6.3 Astra for complex coding and professional work.",
+      "context_length": 272000,
+      "max_completion_tokens": 128000,
+      "supported_parameters": [
+        "tools"
+      ],
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "modes": [
+          "ultra",
+          "persistent"
+        ]
+      },
+      "supportedInputModalities": [
+        "text",
+        "image",
+        "audio"
+      ],
+      "supportedOutputModalities": [
+        "text"
+      ],
+      "native_capabilities": {
+        "web_search": true
+      },
+      "support_configuration_update": true
+    },
+    {
       "id": "gpt-6.2-astra",
       "object": "model",
       "created": 1794942000,
@@ -4343,6 +4706,9 @@
           "high",
           "xhigh",
           "max"
+        ],
+        "modes": [
+          "ultra"
         ]
       },
       "supportedInputModalities": [
@@ -4365,7 +4731,7 @@
       "type": "openai",
       "display_name": "GPT 6.2 Sol",
       "version": "gpt-6.2",
-      "description": "GPT-6.2 Astra is our go-to model for everyday work, from coding to powering agents at scale.",
+      "description": "GPT-6.2 Sol is our go-to model for everyday work, from coding to powering agents at scale.",
       "context_length": 500000,
       "max_completion_tokens": 128000,
       "supported_parameters": [
@@ -4378,6 +4744,9 @@
           "high",
           "xhigh",
           "max"
+        ],
+        "modes": [
+          "ultra"
         ]
       },
       "supportedInputModalities": [
@@ -4413,6 +4782,9 @@
           "high",
           "xhigh",
           "max"
+        ],
+        "modes": [
+          "ultra"
         ]
       },
       "supportedInputModalities": [
@@ -4448,6 +4820,9 @@
           "high",
           "xhigh",
           "max"
+        ],
+        "modes": [
+          "ultra"
         ]
       },
       "supportedInputModalities": [
@@ -4483,6 +4858,9 @@
           "high",
           "xhigh",
           "max"
+        ],
+        "modes": [
+          "ultra"
         ]
       },
       "supportedInputModalities": [
@@ -4518,6 +4896,9 @@
           "high",
           "xhigh",
           "max"
+        ],
+        "modes": [
+          "ultra"
         ]
       },
       "supportedInputModalities": [
@@ -4623,6 +5004,9 @@
           "high",
           "xhigh",
           "max"
+        ],
+        "modes": [
+          "ultra"
         ]
       },
       "supportedInputModalities": [
@@ -4657,6 +5041,9 @@
           "high",
           "xhigh",
           "max"
+        ],
+        "modes": [
+          "ultra"
         ]
       },
       "supportedInputModalities": [
@@ -4743,6 +5130,46 @@
   ],
   "codex-pro": [
     {
+      "id": "gpt-6.3-astra",
+      "object": "model",
+      "created": 1797033600,
+      "owned_by": "openai",
+      "type": "openai",
+      "display_name": "GPT 6.3 Astra",
+      "version": "gpt-6.3",
+      "description": "GPT-6.3 Astra for complex coding and professional work.",
+      "context_length": 272000,
+      "max_completion_tokens": 128000,
+      "supported_parameters": [
+        "tools"
+      ],
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "modes": [
+          "ultra",
+          "persistent"
+        ]
+      },
+      "supportedInputModalities": [
+        "text",
+        "image",
+        "audio"
+      ],
+      "supportedOutputModalities": [
+        "text"
+      ],
+      "native_capabilities": {
+        "web_search": true
+      },
+      "support_configuration_update": true
+    },
+    {
       "id": "gpt-6.2-astra",
       "object": "model",
       "created": 1794942000,
@@ -4763,6 +5190,9 @@
           "high",
           "xhigh",
           "max"
+        ],
+        "modes": [
+          "ultra"
         ]
       },
       "supportedInputModalities": [
@@ -4785,7 +5215,7 @@
       "type": "openai",
       "display_name": "GPT 6.2 Sol",
       "version": "gpt-6.2",
-      "description": "GPT-6.2 Astra is our go-to model for everyday work, from coding to powering agents at scale.",
+      "description": "GPT-6.2 Sol is our go-to model for everyday work, from coding to powering agents at scale.",
       "context_length": 500000,
       "max_completion_tokens": 128000,
       "supported_parameters": [
@@ -4798,6 +5228,9 @@
           "high",
           "xhigh",
           "max"
+        ],
+        "modes": [
+          "ultra"
         ]
       },
       "supportedInputModalities": [
@@ -4833,6 +5266,9 @@
           "high",
           "xhigh",
           "max"
+        ],
+        "modes": [
+          "ultra"
         ]
       },
       "supportedInputModalities": [
@@ -4868,6 +5304,9 @@
           "high",
           "xhigh",
           "max"
+        ],
+        "modes": [
+          "ultra"
         ]
       },
       "supportedInputModalities": [
@@ -4903,6 +5342,9 @@
           "high",
           "xhigh",
           "max"
+        ],
+        "modes": [
+          "ultra"
         ]
       },
       "supportedInputModalities": [
@@ -4938,6 +5380,9 @@
           "high",
           "xhigh",
           "max"
+        ],
+        "modes": [
+          "ultra"
         ]
       },
       "supportedInputModalities": [
@@ -5043,6 +5488,9 @@
           "high",
           "xhigh",
           "max"
+        ],
+        "modes": [
+          "ultra"
         ]
       },
       "supportedInputModalities": [
@@ -5077,6 +5525,9 @@
           "high",
           "xhigh",
           "max"
+        ],
+        "modes": [
+          "ultra"
         ]
       },
       "supportedInputModalities": [
