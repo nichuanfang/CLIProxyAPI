@@ -171,7 +171,9 @@ func TestCodeBuddyToolChoiceNormalizationPrecedesPayloadRules(t *testing.T) {
 					t.Fatal(errExecute)
 				}
 				body := <-bodies
-				if ojson.GetBytes(body, "messages").Raw != doc.Get("messages").Raw {
+				wantMessages := ojson.NewDocString(doc.Get("messages").Raw)
+				_ = wantMessages.Set("1.content", " ")
+				if ojson.GetBytes(body, "messages").Raw != wantMessages.String() {
 					t.Fatalf("tool history changed: %s", body)
 				}
 				if choice == "none" {

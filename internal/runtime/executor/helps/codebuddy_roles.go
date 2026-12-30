@@ -23,9 +23,9 @@ func NormalizeCodeBuddyDeveloperRole(payload []byte) []byte {
 	return doc.Bytes()
 }
 
-// DropEmptyCodeBuddyMessagesDoc removes history entries that carry no content.
-// Empty assistant messages with tool calls or reasoning remain meaningful.
-func DropEmptyCodeBuddyMessagesDoc(doc *ojson.Doc) bool {
+// NormalizeEmptyCodeBuddyMessagesDoc removes empty history entries while keeping
+// assistant tool calls and reasoning messages valid for CodeBuddy.
+func NormalizeEmptyCodeBuddyMessagesDoc(doc *ojson.Doc) bool {
 	if doc == nil {
 		return false
 	}
@@ -48,7 +48,7 @@ func DropEmptyCodeBuddyMessagesDoc(doc *ojson.Doc) bool {
 	for _, message := range items {
 		role := strings.TrimSpace(message.Get("role").String())
 		content := message.Get("content")
-		if role == "tool" && isEmptyCodeBuddyMessageContent(content) {
+		if isEmptyCodeBuddyMessageContent(content) && (role == "tool" || role == "assistant" && (hasCodeBuddyToolCalls(message) || strings.TrimSpace(message.Get("reasoning_content").String()) != "")) {
 			messageDoc := ojson.NewDocString(message.Raw)
 			if errSet := messageDoc.Set("content", " "); errSet == nil {
 				kept = append(kept, messageDoc.String())
@@ -70,10 +70,7 @@ func needsCodeBuddyEmptyMessageNormalization(message ojson.Result) bool {
 	if !isEmptyCodeBuddyMessageContent(message.Get("content")) {
 		return false
 	}
-	if role == "tool" || role == "user" || role == "system" {
-		return true
-	}
-	return role == "assistant" && !hasCodeBuddyToolCalls(message) && strings.TrimSpace(message.Get("reasoning_content").String()) == ""
+	return role == "tool" || role == "user" || role == "system" || role == "assistant"
 }
 
 func isEmptyCodeBuddyMessageContent(content ojson.Result) bool {

@@ -470,6 +470,9 @@ func TestCodeBuddyExecutorResponsesFallbackToolContract(t *testing.T) {
 	if got := ojson.GetBytes(bodies[1], "messages.#(role==\"assistant\").tool_calls.0.function.name").String(); got != "get_weather" {
 		t.Fatalf("assistant tool call missing: %s", bodies[1])
 	}
+	if got := ojson.GetBytes(bodies[1], "messages.#(role==\"assistant\").content").String(); got != " " {
+		t.Fatalf("assistant tool call content = %q, want a non-empty placeholder: %s", got, bodies[1])
+	}
 	if got := ojson.GetBytes(bodies[1], "messages.#(role==\"tool\").tool_call_id").String(); got != "call-1" {
 		t.Fatalf("tool call id = %q, want call-1: %s", got, bodies[1])
 	}
