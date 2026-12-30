@@ -722,6 +722,7 @@ func (e *CodeBuddyExecutor) prepareChatPayloadDoc(ctx context.Context, doc *ojso
 	helps.NormalizeCodeBuddyDeveloperRoleDoc(doc)
 	helps.SanitizeCodeBuddyClaudeCodePayloadDoc(doc)
 	helps.NormalizeCodeBuddyToolResultsDoc(doc, baseModel)
+	helps.DropEmptyCodeBuddyMessagesDoc(doc)
 	helps.NormalizeOpenAIMaxTokensDoc(doc, false)
 	if errCache := e.applyPromptCacheKeyDoc(ctx, from, baseModel, req, opts, doc); errCache != nil {
 		return errCache

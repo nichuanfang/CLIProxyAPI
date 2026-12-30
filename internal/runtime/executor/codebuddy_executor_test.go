@@ -37,7 +37,7 @@ func TestCodeBuddyExecutorExecute(t *testing.T) {
 	}
 	resp, err := executor.Execute(context.Background(), auth, cliproxyexecutor.Request{
 		Model:   "glm5.3",
-		Payload: []byte(`{"model":"glm5.3","messages":[{"role":"user","content":"hi"}]}`),
+		Payload: []byte(`{"model":"glm5.3","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":""}]}`),
 	}, cliproxyexecutor.Options{SourceFormat: sdktranslator.FormatOpenAI})
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
@@ -50,6 +50,9 @@ func TestCodeBuddyExecutorExecute(t *testing.T) {
 	}
 	if got := ojson.GetBytes(gotBody, "messages.0.content").String(); got != "hi" {
 		t.Fatalf("payload not translated: %s", string(gotBody))
+	}
+	if got := ojson.GetBytes(gotBody, "messages"); !got.IsArray() || len(got.Array()) != 1 {
+		t.Fatalf("empty assistant history entry reached upstream: %s", string(gotBody))
 	}
 	if got := ojson.GetBytes(gotBody, "stream").Bool(); !got {
 		t.Fatalf("upstream request must force stream=true: %s", string(gotBody))

@@ -2,6 +2,7 @@ package helps
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/MoeForge/moego/ojson"
 )
@@ -20,6 +21,91 @@ func NormalizeCodeBuddyDeveloperRole(payload []byte) []byte {
 		return payload
 	}
 	return doc.Bytes()
+}
+
+// DropEmptyCodeBuddyMessagesDoc removes history entries that carry no content.
+// Empty assistant messages with tool calls or reasoning remain meaningful.
+func DropEmptyCodeBuddyMessagesDoc(doc *ojson.Doc) bool {
+	if doc == nil {
+		return false
+	}
+	messages := doc.Get("messages")
+	if !messages.IsArray() {
+		return false
+	}
+	items := messages.Array()
+	needsChange := false
+	for _, message := range items {
+		if needsCodeBuddyEmptyMessageNormalization(message) {
+			needsChange = true
+			break
+		}
+	}
+	if !needsChange {
+		return false
+	}
+	kept := make([]string, 0, len(items))
+	for _, message := range items {
+		role := strings.TrimSpace(message.Get("role").String())
+		content := message.Get("content")
+		if role == "tool" && isEmptyCodeBuddyMessageContent(content) {
+			messageDoc := ojson.NewDocString(message.Raw)
+			if errSet := messageDoc.Set("content", " "); errSet == nil {
+				kept = append(kept, messageDoc.String())
+				continue
+			}
+		}
+		if (role == "assistant" || role == "user" || role == "system") && isEmptyCodeBuddyMessageContent(content) {
+			if role != "assistant" || (!hasCodeBuddyToolCalls(message) && strings.TrimSpace(message.Get("reasoning_content").String()) == "") {
+				continue
+			}
+		}
+		kept = append(kept, message.Raw)
+	}
+	return doc.SetRawBytes("messages", JoinRawJSONStrings(kept)) == nil
+}
+
+func needsCodeBuddyEmptyMessageNormalization(message ojson.Result) bool {
+	role := strings.TrimSpace(message.Get("role").String())
+	if !isEmptyCodeBuddyMessageContent(message.Get("content")) {
+		return false
+	}
+	if role == "tool" || role == "user" || role == "system" {
+		return true
+	}
+	return role == "assistant" && !hasCodeBuddyToolCalls(message) && strings.TrimSpace(message.Get("reasoning_content").String()) == ""
+}
+
+func isEmptyCodeBuddyMessageContent(content ojson.Result) bool {
+	if !content.Exists() || content.Type == ojson.Null {
+		return true
+	}
+	if content.Type == ojson.String {
+		return strings.TrimSpace(content.String()) == ""
+	}
+	if content.IsArray() {
+		for _, part := range content.Array() {
+			if part.Type == ojson.String && strings.TrimSpace(part.String()) != "" {
+				return false
+			}
+			if part.IsObject() {
+				text := part.Get("text")
+				if text.Exists() && strings.TrimSpace(text.String()) != "" {
+					return false
+				}
+				if !text.Exists() && strings.TrimSpace(part.Get("type").String()) != "text" {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func hasCodeBuddyToolCalls(message ojson.Result) bool {
+	toolCalls := message.Get("tool_calls")
+	return toolCalls.IsArray() && len(toolCalls.Array()) > 0
 }
 
 // NormalizeCodeBuddyDeveloperRoleDoc normalizes instruction roles in place.

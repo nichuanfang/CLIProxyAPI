@@ -78,3 +78,28 @@ func TestNormalizeCodeBuddyDeveloperRolePreservesRawWhenUnchanged(t *testing.T) 
 		t.Fatalf("unchanged payload was reserialized: %q", got)
 	}
 }
+
+func TestDropEmptyCodeBuddyMessagesDoc(t *testing.T) {
+	doc := ojson.NewDocString(`{"messages":[
+		{"role":"system","content":""},
+		{"role":"user","content":[]},
+		{"role":"assistant","content":null},
+		{"role":"assistant","content":"","tool_calls":[{"id":"call_1"}]},
+		{"role":"assistant","content":"","reasoning_content":"think"},
+		{"role":"user","content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,AA=="}}]},
+		{"role":"tool","tool_call_id":"call_1","content":""}
+	]}`)
+	if !DropEmptyCodeBuddyMessagesDoc(doc) {
+		t.Fatal("expected empty messages to be removed")
+	}
+	messages := doc.Get("messages").Array()
+	if len(messages) != 4 {
+		t.Fatalf("message count = %d, want 4: %s", len(messages), doc.String())
+	}
+	if messages[0].Get("tool_calls").Array() == nil || messages[1].Get("reasoning_content").String() != "think" {
+		t.Fatalf("meaningful assistant messages were not preserved: %s", doc.String())
+	}
+	if messages[2].Get("content.0.type").String() != "image_url" || messages[3].Get("role").String() != "tool" || messages[3].Get("content").String() != " " {
+		t.Fatalf("non-empty multimodal or tool message was changed: %s", doc.String())
+	}
+}
